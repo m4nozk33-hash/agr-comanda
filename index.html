@@ -581,7 +581,7 @@ const ui={userId:null,view:'mesas',sel:null,panelOpen:false,modal:null,cfgTab:'e
   fm:_now.getMonth(),fy:_now.getFullYear(),pf:'aberto',cq:'',pq:'',pcat:'all',sq:'',busy:false,fkDraft:null,repSess:'',
   login:{err:'',fails:0,lock:0,mode:'login'},keyCap:false,staffNum:'',staffErr:'',staffFrom:'home'};
 const me=()=>ui.userId?Repo.get('users',ui.userId):null;
-const can=p=>{const u=me();return !!(u&&u.ativo&&(u.role==='admin'||(u.perms&&u.perms[p])))};
+const can=p=>{const u=me();return !!(u&&u.ativo&&(u.role==='admin'||u.cargo==='Administrador'||(u.perms&&u.perms[p])))};
 /* Interface simplificada do funcionário (sem valores financeiros): ativa sozinha para
    cargos sem nenhuma permissão financeira/administrativa, ex.: Garçom. Administrador e
    Caixa continuam com o painel completo — nada muda para eles. */
@@ -894,23 +894,37 @@ function custStats(c){
 }
 
 /* ---------- autenticação ---------- */
+
+async function loadEmployees(){
+  const current=me();
+  if(!current||!(current.role==='admin'||current.cargo==='Administrador'))return;
+  const {data,error}=await supabaseClient.from('profiles').select('id,email,username,full_name,role,active,cargo,permissions').order('created_at',{ascending:true});
+  if(error)throw new Error(error.message||'Não foi possível consultar os funcionários.');
+  const list=Repo.list('users');
+  list.splice(0,list.length,...(data||[]).map(p=>{
+    const isAdmin=p.role==='admin'||p.cargo==='Administrador';
+    const defaults=CARGOS[p.cargo]||CARGOS['Garçom'];
+    return {id:p.id,nome:p.full_name||p.email,login:p.username||p.email,cargo:p.cargo||(isAdmin?'Administrador':'Garçom'),ativo:!!p.active,role:isAdmin?'admin':'staff',perms:isAdmin?permObj(CARGOS['Administrador']):Object.fromEntries(PERMS.map(([key])=>[key,Boolean(p.permissions&&p.permissions[key]!==undefined?p.permissions[key]:defaults.includes(key))])),email:p.email};
+  }));
+}
 async function activateAuthUser(authUser){
   if(!authUser)throw new Error('Sessão inválida. Entre novamente.');
   const {data,error}=await supabaseClient.from('profiles').select('*').eq('id',authUser.id).single();
   if(error||!data)throw new Error('Não foi possível carregar seu perfil. Confira se a conta foi criada corretamente.');
   if(!data.active)throw new Error('Esta conta está desativada. Fale com o administrador.');
   const cargo=data.cargo|| (data.role==='admin'?'Administrador':'Garçom');
+  const isAdmin=data.role==='admin'||cargo==='Administrador';
   const defaults=CARGOS[cargo]||CARGOS['Garçom'];
-  const perms=data.role==='admin'
+  const perms=isAdmin
     ? permObj(CARGOS['Administrador'])
     : Object.fromEntries(PERMS.map(p=>[p[0],Boolean(data.permissions&&data.permissions[p[0]]!==undefined?data.permissions[p[0]]:defaults.includes(p[0]))]));
-  const user={id:data.id,nome:data.full_name||authUser.email||'Usuário',login:authUser.email,cargo,
-    ativo:data.active,role:data.role,perms,email:data.email};
+  const user={id:data.id,nome:data.full_name||authUser.email||'Usuário',login:data.username||authUser.email,cargo,
+    ativo:data.active,role:isAdmin?'admin':'staff',perms,email:data.email};
   const list=Repo.list('users'),idx=list.findIndex(x=>x.id===user.id);
   if(idx>=0)list.splice(idx,1);
   list.push(user);ui.userId=user.id;ui.login.err='';
-  try{await loadOperationalData()}
-  catch(loadError){ui.userId=null;Repo.list('users').length=0;throw new Error('Não foi possível carregar mesas, pedidos e estoque: '+(loadError.message||'erro de conexão'))}
+  try{await loadOperationalData();if(isAdmin)await loadEmployees()}
+  catch(loadError){ui.userId=null;Repo.list('users').length=0;throw new Error('Não foi possível carregar mesas, pedidos, estoque e funcionários: '+(loadError.message||'erro de conexão'))}
   if(staffSimple()){ui.view='staffHome';ui.sel=null;ui.staffNum='';ui.staffErr='';ui.staffFrom='home'}
   else{ui.view=can('verMesas')?'mesas':(NAV.find(n=>can(n[3]))||['mesas'])[0];ui.sel=Repo.get('tables','t2')?'t2':null;ui.panelOpen=false}
   render();
@@ -920,10 +934,19 @@ async function doLogin(email,password){
   if(!supabaseClient){L.err='Não foi possível carregar a conexão segura. Atualize a página e tente novamente.';return render()}
   L.err='';ui.busy=true;render();
   try{
-    const {data,error}=await supabaseClient.auth.signInWithPassword({email:String(email||'').trim().toLowerCase(),password});
-    if(error)throw error;
-    await activateAuthUser(data.user);
-    logAct('Login','Acesso de '+(data.user.email||'usuário'));
+    let user;const identity=String(email||'').trim();
+    if(identity.includes('@')){
+      const {data,error}=await supabaseClient.auth.signInWithPassword({email:identity.toLowerCase(),password});
+      if(error)throw error;user=data.user;
+    }else{
+      const {data,error}=await supabaseClient.functions.invoke('employee-access',{body:{action:'login',username:identity,password}});
+      if(error)throw new Error(data?.error||error.message||'Não foi possível autenticar o funcionário.');
+      if(data?.error)throw new Error(data.error);
+      const {data:sessionData,error:sessionError}=await supabaseClient.auth.setSession(data.session);
+      if(sessionError)throw sessionError;user=sessionData.user||data.user;
+    }
+    await activateAuthUser(user);
+    logAct('Login','Acesso de '+(user.email||'usuário'));
   }catch(error){
     try{await supabaseClient.auth.signOut()}catch(_){}
     ui.userId=null;Repo.list('users').length=0;
@@ -970,7 +993,7 @@ async function doLogout(){
    ========================================================= */
 const NAV=[['mesas','Mesas','home','verMesas'],['pedidos','Pedidos','clip','verPedidos'],['clientes','Clientes','users','clientes'],['produtos','Produtos','bag','verProdutos'],
  ['estoque','Controle de Estoque','box','estoque'],['faturamento','Faturamento','chart','faturamento'],['relatorios','Relatórios','file','relatorios'],
- ['caixa','Fechamento de Caixa','cashreg','caixa'],['configuracoes','Configurações','gear','config']];
+ ['caixa','Fechamento de Caixa','cashreg','caixa'],['funcionarios','Funcionários','users','config'],['configuracoes','Configurações','gear','config']];
 
 const ACTIONS={
  mesas:{label:'Mesas',icon:'home',perm:'verMesas',view:'mesas',run:()=>go('mesas')},
@@ -1048,6 +1071,7 @@ function viewBody(){
     case 'relatorios':return viewRelatorios();
     case 'caixa':return viewCaixa();
     case 'configuracoes':return viewConfig();
+    case 'funcionarios':return viewEmployees();
     default:return viewMesas();
   }
 }
@@ -1293,6 +1317,9 @@ create table activity_log (id bigserial primary key, em timestamptz default now(
 -- Duplicidade: orders.batch_id e print_jobs.chave são únicos; o serviço de impressão "reivindica" o job com
 --   update print_jobs set status='imprimindo' where id=$1 and status='pendente' returning *;`;
 
+function viewEmployees(){
+  return vhead('users','Funcionários','Cadastro, permissões e acesso da equipe')+cfgFunc();
+}
 function viewConfig(){
   const tabs=[['estab','Estabelecimento'],['func','Funcionários'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
   const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
@@ -1311,10 +1338,10 @@ function cfgEstab(){
 function cfgFunc(){
   const us=[...Repo.list('users')].sort((a,b)=>a.nome.localeCompare(b.nome));
   return `<div class="tools"><button class="btn primary" data-act="newUser">${ic('plus')} Novo funcionário</button></div>
-  <div class="tw"><table class="tbl"><thead><tr><th>Nome</th><th>Login</th><th>Cargo</th><th>Status</th><th></th></tr></thead><tbody>${us.map(u=>`<tr><td><b>${esc(u.nome)}</b>${u.id===ui.userId?' <small>(você)</small>':''}</td><td>${esc(u.login)}</td><td>${esc(u.cargo)}</td>
+  <div class="tw"><table class="tbl"><thead><tr><th>Nome</th><th>Usuário</th><th>Cargo</th><th>Status</th><th></th></tr></thead><tbody>${us.map(u=>`<tr><td><b>${esc(u.nome)}</b>${u.id===ui.userId?' <small>(você)</small>':''}</td><td>${esc(u.login)}</td><td>${esc(u.cargo)}</td>
    <td><span class="pill ${u.ativo?'green':'gray'} nodot">${u.ativo?'Ativo':'Inativo'}</span></td>
-   <td><div class="acts"><button class="btn sm" data-act="editUser" data-id="${u.id}">${ic('shield',16)} Permissões</button><button class="iconb sm" data-act="editUser" data-id="${u.id}" aria-label="Editar">${ic('edit',16)}</button><button class="iconb sm" data-act="delUser" data-id="${u.id}" aria-label="Excluir">${ic('trash',16)}</button></div></td></tr>`).join('')}</tbody></table></div>
-  <p class="hint" style="margin-top:10px">As senhas são guardadas somente como hash. Em produção, a autenticação fica a cargo do Supabase Auth.</p>`;
+   <td><div class="acts">${u.role==='admin'?'<span class="hint">Conta principal</span>':`<button class="btn sm" data-act="editUser" data-id="${u.id}">${ic('shield',16)} Permissões</button><button class="iconb sm" data-act="editUser" data-id="${u.id}" aria-label="Editar">${ic('edit',16)}</button>`}</div></td></tr>`).join('')}</tbody></table></div>
+  <p class="hint" style="margin-top:10px">As contas e permissões são salvas no Supabase Auth e no perfil do funcionário. O acesso é feito com usuário e senha.</p>`;
 }
 function cfgImp(){
   const c=cfg(),jobs=[...Repo.list('printJobs')].sort((a,b)=>b.at-a.at).slice(0,12);
@@ -1497,13 +1524,13 @@ function mCustView(m){
    <h4>Histórico de consumo</h4>${s.ss.length?`<div class="hist" style="max-height:34vh;overflow:auto">${s.ss.slice(0,50).map(x=>`<div><span>${fmtDT(x.closedAt)} · Mesa ${PAD(x.tableNum)}<br><small>${esc(x.items.map(i=>i.qtd+'x '+i.nome).join(', '))}</small></span><b class="money">${brl(x.total)}</b></div>`).join('')}</div>`:'<div class="empty">Sem consumo registrado.</div>'}`,'mid');
 }
 function mUser(m){
-  const v=m.vals,isAdm=v.cargo==='Administrador',self=m.id===ui.userId;
-  return modalShell(m.id?'Editar funcionário':'Novo funcionário',`<form class="form" data-form="user"><div class="grid2"><label class="f">Nome<input class="in" name="nome" value="${esc(v.nome)}" required maxlength="40" data-af></label>
-   <label class="f">Login<input class="in" name="login" value="${esc(v.login)}" required maxlength="20" autocapitalize="none" autocomplete="off"></label></div>
-   <div class="grid2"><label class="f">Senha${m.id?' (deixe em branco para manter)':''}<input class="in" name="senha" type="password" autocomplete="new-password" ${m.id?'':'required'} minlength="6" value="${esc(m.pw||'')}"></label>
-   <label class="f">Cargo<select class="in" name="cargo" data-ch="empCargo">${Object.keys(CARGOS).map(c=>`<option ${v.cargo===c?'selected':''}>${c}</option>`).join('')}</select></label></div>
+  const v=m.vals,self=m.id===ui.userId;
+  return modalShell(m.id?'Editar funcionário':'Novo funcionário',`<form class="form" data-form="user"><div class="grid2"><label class="f">Nome completo<input class="in" name="nome" value="${esc(v.nome)}" required maxlength="60" data-af></label>
+   <label class="f">Usuário de acesso<input class="in" name="login" value="${esc(v.login)}" required maxlength="40" autocapitalize="none" autocomplete="off" placeholder="Ex.: joao" pattern="[A-Za-z0-9À-ÿ._ -]{3,40}"></label></div>
+   <div class="grid2"><label class="f">Senha${m.id?' (deixe em branco para manter)':''}<input class="in" name="senha" type="password" autocomplete="new-password" ${m.id?'':'required'} minlength="8" value="${esc(m.pw||'')}"></label>
+   <label class="f">Cargo<select class="in" name="cargo" data-ch="empCargo">${Object.keys(CARGOS).filter(c=>c!=='Administrador').map(c=>`<option ${v.cargo===c?'selected':''}>${c}</option>`).join('')}</select></label></div>
    <label class="switch"><input type="checkbox" name="ativo" ${v.ativo?'checked':''} ${self?'disabled':''}> Funcionário ativo</label>
-   <div><h4 style="margin-bottom:8px">Permissões</h4>${isAdm?'<div class="note">O cargo Administrador tem acesso completo ao sistema.</div>':`<div class="perms">${PERMS.map(([k,l])=>`<label><input type="checkbox" name="p_${k}" ${v.perms[k]?'checked':''}> ${l}</label>`).join('')}</div>`}</div>
+   <div><h4 style="margin-bottom:8px">Permissões</h4><div class="perms">${PERMS.filter(([k])=>k!=='config').map(([k,l])=>`<label><input type="checkbox" name="p_${k}" ${v.perms[k]?'checked':''}> ${l}</label>`).join('')}</div></div>
    ${m.err?`<div class="err">${esc(m.err)}</div>`:''}${fbtns('Salvar funcionário')}</form>`,'mid');
 }
 function mCashOpen(m){return modalShell('Abrir caixa',`<form class="form" data-form="cashOpen"><label class="f">Valor inicial em dinheiro (R$)<input class="in" name="v" inputmode="decimal" placeholder="0,00" required data-af></label>${m.err?`<div class="err">${esc(m.err)}</div>`:''}${fbtns('Abrir caixa')}</form>`)}
@@ -1767,21 +1794,21 @@ async function handleForm(form){
     if(m.link){const t=Repo.get('tables',ui.sel);if(t){openTableIfNeeded(t);Repo.update('tables',t.id,{customerId:id})}}
     return closeModal()}
   case 'user':{
-    const v=snapUser(fd,m),senha=fd.get('senha')||'',login=v.login.trim().toLowerCase(),nome=v.nome.trim();
-    if(nome.length<2)return fail('Informe o nome.',v);
-    if(!/^[a-z0-9._-]{3,20}$/.test(login))return fail('Login: 3 a 20 caracteres (letras, números, ponto, hífen ou sublinhado).',v);
-    if(Repo.list('users').some(u=>u.id!==m.id&&u.login===login))return fail('Já existe um funcionário com esse login.',v);
-    const old=m.id?Repo.get('users',m.id):null;
-    if(!old&&senha.length<6)return fail('A senha precisa ter ao menos 6 caracteres.',v);
-    if(senha&&senha.length<6)return fail('A senha precisa ter ao menos 6 caracteres.',v);
-    if(old&&old.login!==login&&!senha)return fail('Ao mudar o login, informe também uma nova senha.',v);
-    const isAdm=v.cargo==='Administrador',admins=Repo.list('users').filter(u=>u.id!==m.id&&u.role==='admin'&&u.ativo).length;
-    if(!(isAdm&&v.ativo)&&admins<1)return fail('Mantenha ao menos um administrador ativo.',v);
-    const perms=isAdm?permObj(CARGOS['Administrador']):v.perms;
-    const row={nome,login,cargo:v.cargo,ativo:v.ativo,role:isAdm?'admin':'staff',perms};
-    if(senha)row.pwHash=await hashPw(login,senha);
-    if(old){Repo.update('users',old.id,row);logAct('Funcionário editado',nome)}else{Repo.insert('users',row);logAct('Funcionário criado',nome)}
-    toast('Funcionário salvo.','ok');return closeModal()}
+    const v=snapUser(fd,m),senha=String(fd.get('senha')||''),login=String(v.login||'').trim().toLocaleLowerCase('pt-BR'),nome=String(v.nome||'').trim();
+    if(nome.length<2||nome.length>60)return fail('Informe o nome completo (2 a 60 caracteres).',v);
+    if(login.length<3||login.length>40||! /^[\\p{L}\\p{N}._ -]+$/u.test(login))return fail('Usuário inválido: use de 3 a 40 letras, números, ponto, hífen ou espaço.',v);
+    if(!m.id&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
+    if(senha&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
+    const payload={action:m.id?'update':'create',username:login,full_name:nome,cargo:v.cargo,permissions:v.perms};
+    if(m.id)payload.id=m.id;
+    payload.password=senha;
+    if(m.id)payload.active=Boolean(v.ativo);
+    const {data,error}=await supabaseClient.functions.invoke('employee-access',{body:payload});
+    if(error)return fail(data?.error||error.message||'Não foi possível salvar o funcionário.',v);
+    if(data?.error)return fail(data.error,v);
+    try{await loadEmployees()}catch(e){return fail('Funcionário salvo, mas não foi possível atualizar a lista: '+e.message,v)}
+    logAct(m.id?'Funcionário editado':'Funcionário criado',nome);
+    toast('Funcionário salvo no Supabase.','ok');return closeModal()}
   case 'cashOpen':{const v=parseMoney(fd.get('v'));if(isNaN(v)||v<0)return fail('Informe um valor inicial válido.');
     if(curCash())return fail('Já existe um caixa aberto.');const u=me();
     Repo.insert('cash',{openedAt:Date.now(),openedBy:u.id,openedByName:u.nome,initial:v,entries:[],closedAt:null});logAct('Caixa aberto','Valor inicial '+brlT(v));toast('Caixa aberto.','ok');return closeModal()}
