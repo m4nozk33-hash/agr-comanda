@@ -898,7 +898,7 @@ function custStats(c){
 }
 
 /* ---------- autenticação ---------- */
-async function activateAuthUser(authUser){
+async async function activateAuthUser(authUser){
   if(!authUser)throw new Error('Sessão inválida. Entre novamente.');
   const {data,error}=await supabaseClient.from('profiles').select('*').eq('id',authUser.id).single();
   if(error||!data)throw new Error('Não foi possível carregar seu perfil. Confira se a conta foi criada corretamente.');
