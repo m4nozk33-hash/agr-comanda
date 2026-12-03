@@ -1042,7 +1042,7 @@ function viewShell(){
      <button class="logout" data-act="logout">${ic('logout',26)}<span>Sair</span></button>
    </aside>
    <div class="main">
-     <div class="demo"><span>SUPABASE CONECTADO</span><span>· dados operacionais carregados do banco e sincronizados entre aparelhos</span></div>
+  
      <div class="mhead">${logo()}<div class="who"><span>${esc(u.nome)}</span><button class="iconb" data-act="calcToggle" aria-label="Calculadora">${ic('calc')}</button><button class="iconb" data-act="logout" aria-label="Sair">${ic('logout')}</button></div></div>
      ${fbar()}
      <div class="stage ${withPanel?'':'nopanel'}">
@@ -1108,14 +1108,14 @@ async function staffOpenEnteredTable(){
   }finally{ui.staffCreating=false;render()}
 }
 function staffHomeView(){
+  const manage=can('gerirMesas');
   return `<div class="sf-logo">${ic('table',72)}<b>AGR<i>Comanda</i></b></div>
    <div class="sf-sub">Painel do Funcionário</div>
-   <small style="text-align:center;color:var(--muted);margin-top:-8px">Dados sincronizados com o Supabase</small>
    <div class="sf-field"><label>${ic('table',18)} Número da Mesa</label><input class="in" id="sfnum" inputmode="numeric" placeholder="Ex.: 05" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa"></div>
    ${ui.staffErr?`<div class="err" role="alert" style="text-align:center">${esc(ui.staffErr)}</div>`:''}
-   <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('play',22)} LANÇAR</span><small>Entrar na mesa informada</small></button>
-   <button class="sf-btn outline" data-act="staffConsulta"><span class="t">${ic('search',20)} CONSULTA MESA</span><small>Consultar usando o número acima</small></button>
-   <button class="sf-btn outline" data-act="staffVerMesas"><span class="t">${ic('table',20)} VER MESAS</span><small>Visualizar as mesas disponíveis</small></button>
+   <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('play',22)} LANÇAR MESA</span><small>Entrar ou criar a mesa informada</small></button>
+   ${manage?`<button class="sf-btn outline" data-act="addTable"><span class="t">${ic('plus',20)} ADICIONAR MESA</span><small>Cadastrar uma nova mesa</small></button>`:''}
+   <button class="sf-btn outline" data-act="staffVerMesas"><span class="t">${ic('table',20)} VER MESAS ABERTAS</span><small>Consultar mesas ocupadas e livres</small></button>
    <div class="sf-foot"><span>${esc(me().nome)} · ${esc(me().cargo)}</span><button class="link" data-act="logout">${ic('logout',15)} Sair</button></div>`;
 }
 function staffMesasView(){
