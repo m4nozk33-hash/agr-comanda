@@ -1020,7 +1020,7 @@ function viewShell(){
      <button class="logout" data-act="logout">${ic('logout',26)}<span>Sair</span></button>
    </aside>
    <div class="main">
-     <div class="demo"><span>LOGIN REAL CONECTADO</span><span>· dados de mesas, pedidos e estoque ainda aguardam migração</span></div>
+     <div class="demo"><span>SUPABASE CONECTADO</span><span>· dados operacionais carregados do banco e sincronizados entre aparelhos</span></div>
      <div class="mhead">${logo()}<div class="who"><span>${esc(u.nome)}</span><button class="iconb" data-act="calcToggle" aria-label="Calculadora">${ic('calc')}</button><button class="iconb" data-act="logout" aria-label="Sair">${ic('logout')}</button></div></div>
      ${fbar()}
      <div class="stage ${withPanel?'':'nopanel'}">
@@ -1067,7 +1067,7 @@ function staffFindTable(){
 function staffHomeView(){
   return `<div class="sf-logo">${ic('table',72)}<b>AGR<i>Comanda</i></b></div>
    <div class="sf-sub">Painel do Funcionário</div>
-   <small style="text-align:center;color:var(--muted);margin-top:-8px">Modo demonstração · dados fictícios</small>
+   <small style="text-align:center;color:var(--muted);margin-top:-8px">Dados sincronizados com o Supabase</small>
    <div class="sf-field"><label>${ic('table',18)} Número da Mesa</label><input class="in" id="sfnum" inputmode="numeric" placeholder="Ex.: 05" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa"></div>
    ${ui.staffErr?`<div class="err" role="alert" style="text-align:center">${esc(ui.staffErr)}</div>`:''}
    <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('play',22)} LANÇAR</span><small>Entrar na mesa informada</small></button>
@@ -1353,13 +1353,13 @@ function cfgLog(){
 function cfgInteg(){
   const row=(f,dep,st,c)=>`<tr><td>${f}</td><td>${dep}</td><td><span class="pill ${c} nodot">${st}</span></td></tr>`;
   return `<div class="card" style="margin-bottom:16px"><h3>Arquitetura</h3>
-   <p style="margin:0 0 10px;color:var(--muted)">Telas e regras acessam os dados só pela camada <b style="color:#fff">Repo</b> (cache local + adaptador). Hoje o adaptador é o <code>DemoAdapter</code> (memória). Para ligar o Supabase, implemente um <code>SupabaseAdapter</code> com a mesma interface (insert, update, remove, settings, subscribe), sem mexer nas telas.</p>
-   <div class="kv"><dt>Adaptador atual</dt><dd>${esc(adapter.name)}</dd><dt>Banco online (Supabase)</dt><dd>Não conectado</dd><dt>Tempo real entre aparelhos</dt><dd>Não conectado</dd><dt>Serviço local de impressão</dt><dd>Não conectado</dd></div></div>
-  <div class="tw" style="margin-bottom:16px"><table class="tbl"><thead><tr><th>Funcionalidade</th><th>Depende de</th><th>Nesta demonstração</th></tr></thead><tbody>
-   ${row('Telas, regras de mesa, pagamento, caixa, estoque','Somente o front-end','Funcionando (memória)','green')}
-   ${row('Persistência e vários aparelhos nos mesmos dados','Supabase (banco + Realtime)','Pendente','orange')}
+   <p style="margin:0 0 10px;color:var(--muted)">Telas e regras acessam os dados pela camada <b style="color:#fff">Repo</b>, com persistência no Supabase e sincronização em tempo real entre aparelhos.</p>
+   <div class="kv"><dt>Adaptador atual</dt><dd>${esc(adapter.name)}</dd><dt>Banco online (Supabase)</dt><dd>Conectado</dd><dt>Tempo real entre aparelhos</dt><dd>Conectado</dd><dt>Serviço local de impressão</dt><dd>Não conectado</dd></div></div>
+  <div class="tw" style="margin-bottom:16px"><table class="tbl"><thead><tr><th>Funcionalidade</th><th>Depende de</th><th>Status</th></tr></thead><tbody>
+   ${row('Telas, regras de mesa, pagamento, caixa, estoque','Supabase','Dados persistidos','green')}
+   ${row('Persistência e vários aparelhos nos mesmos dados','Supabase (banco + Realtime)','Conectado','green')}
    ${row('Login individual seguro','Supabase Auth','Simulado com hash local','orange')}
-   ${row('Pedido do celular aparecer no computador','Supabase Realtime','Pendente','orange')}
+   ${row('Pedido do celular aparecer no computador','Supabase Realtime','Conectado','green')}
    ${row('Impressão automática sem confirmação','Serviço local (ESC/POS) lendo print_jobs','Fila pronta, impressão pendente','orange')}
    ${row('PDF para baixar e imprimir relatórios','Geração de PDF no app publicado','Visualizar e copiar','orange')}</tbody></table></div>
   <div class="card"><h3>Esquema do banco (Supabase)</h3><div class="acts" style="justify-content:flex-start;margin-bottom:10px"><button class="btn" data-act="copySql">${ic('copy',18)} Copiar SQL</button></div><div class="code" tabindex="0">${esc(SQL_SCHEMA)}</div></div>`;
