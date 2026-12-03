@@ -1324,7 +1324,7 @@ function viewConfig(){
   const tabs=[['estab','Estabelecimento'],['func','Funcionários'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
   const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
   return vhead('gear','Configurações','Área administrativa do estabelecimento')
-   +`<div class="tabs" role="tablist">${tabs.map(t=>`<button class="tab ${ui.cfgTab===t[0]?'on':''}" role="tab" data-act="cfgTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body()}`;
+   +`<div class="tabs" role="tablist">${tabs.map(t=>`<button class="tab ${ui.cfgTab===t[0]?'on':''}" role="tab" data-act="cfgTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body}`;
 }
 function cfgEstab(){
   const e=cfg().estab;
