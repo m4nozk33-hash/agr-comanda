@@ -1526,7 +1526,7 @@ function mCustView(m){
 function mUser(m){
   const v=m.vals,self=m.id===ui.userId;
   return modalShell(m.id?'Editar funcionário':'Novo funcionário',`<form class="form" data-form="user"><div class="grid2"><label class="f">Nome completo<input class="in" name="nome" value="${esc(v.nome)}" required maxlength="60" data-af></label>
-   <label class="f">Usuário de acesso<input class="in" name="login" value="${esc(v.login)}" required maxlength="40" autocapitalize="none" autocomplete="off" placeholder="Ex.: joao" pattern="[A-Za-z0-9À-ÿ._ -]{3,40}"></label></div>
+   <label class="f">Usuário de acesso<input class="in" name="login" value="${esc(v.login)}" required maxlength="40" autocapitalize="none" autocomplete="off" placeholder="Ex.: joao" pattern="[A-Za-z0-9À-ÿ.]{3,40}"></label></div>
    <div class="grid2"><label class="f">Senha${m.id?' (deixe em branco para manter)':''}<input class="in" name="senha" type="password" autocomplete="new-password" ${m.id?'':'required'} minlength="8" value="${esc(m.pw||'')}"></label>
    <label class="f">Cargo<select class="in" name="cargo" data-ch="empCargo">${Object.keys(CARGOS).filter(c=>c!=='Administrador').map(c=>`<option ${v.cargo===c?'selected':''}>${c}</option>`).join('')}</select></label></div>
    <label class="switch"><input type="checkbox" name="ativo" ${v.ativo?'checked':''} ${self?'disabled':''}> Funcionário ativo</label>
@@ -1796,7 +1796,7 @@ async function handleForm(form){
   case 'user':{
     const v=snapUser(fd,m),senha=String(fd.get('senha')||''),login=String(v.login||'').trim().toLocaleLowerCase('pt-BR'),nome=String(v.nome||'').trim();
     if(nome.length<2||nome.length>60)return fail('Informe o nome completo (2 a 60 caracteres).',v);
-    if(login.length<3||login.length>40||! /^[\\p{L}\\p{N}._ -]+$/u.test(login))return fail('Usuário inválido: use de 3 a 40 letras, números, ponto, hífen ou espaço.',v);
+    if(login.length<3||login.length>40||! /^[\\p{L}\\p{N}.]+$/u.test(login))return fail('Usuário inválido: use de 3 a 40 letras e números, sem espaços ou hífens; ponto é permitido.',v);
     if(!m.id&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
     if(senha&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
     const payload={action:m.id?'update':'create',username:login,full_name:nome,cargo:v.cargo,permissions:v.perms};
