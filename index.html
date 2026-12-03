@@ -397,8 +397,7 @@ const supabaseClient=window.supabase?.createClient
 /* =========================================================
    AGRComanda — front-end
    Camadas: UI (views) → Serviços (regras) → Repo (cache + adaptador)
-   Adaptador atual: DemoAdapter (memória). Troque por SupabaseAdapter
-   (mesma interface) sem mexer nas telas nem nas regras.
+   Adaptador de persistência: Supabase + cache local + Realtime.
    ========================================================= */
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -1358,7 +1357,7 @@ function cfgInteg(){
   <div class="tw" style="margin-bottom:16px"><table class="tbl"><thead><tr><th>Funcionalidade</th><th>Depende de</th><th>Status</th></tr></thead><tbody>
    ${row('Telas, regras de mesa, pagamento, caixa, estoque','Supabase','Dados persistidos','green')}
    ${row('Persistência e vários aparelhos nos mesmos dados','Supabase (banco + Realtime)','Conectado','green')}
-   ${row('Login individual seguro','Supabase Auth','Simulado com hash local','orange')}
+   ${row('Login individual seguro','Supabase Auth','Conectado','green')}
    ${row('Pedido do celular aparecer no computador','Supabase Realtime','Conectado','green')}
    ${row('Impressão automática sem confirmação','Serviço local (ESC/POS) lendo print_jobs','Fila pronta, impressão pendente','orange')}
    ${row('PDF para baixar e imprimir relatórios','Geração de PDF no app publicado','Visualizar e copiar','orange')}</tbody></table></div>
