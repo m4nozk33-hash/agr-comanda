@@ -374,8 +374,14 @@ body:has(.staffui){overflow-y:auto;background:#000}
 </style>
 
 <div id="root"></div><div id="toasts" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
+const SUPABASE_URL='https://pgnetbspyiklvstxylxb.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY='sb_publishable_XJJn66IE3VN8l1UNI7WaUw_N4MdhJ5p';
+const supabaseClient=window.supabase?.createClient
+  ? window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
+  : null;
 /* =========================================================
    AGRComanda — front-end
    Camadas: UI (views) → Serviços (regras) → Repo (cache + adaptador)
@@ -503,9 +509,7 @@ async function seedDemo(){
   const now=Date.now();Repo.reset();
   S.settings={estab:{nome:'Bar do AGR',doc:'',tel:'',end:'',rodape:'Obrigado pela preferência!'},paper:'80',auto:true,printer:'',svc:'http://localhost:9100',
     fkeys:{...FK_DEFAULT},printKey:'Ctrl+P',stockAuto:true,blockNoStock:false};
-  const U=[['u-lucas','Lucas','lucas','admin123','Administrador'],['u-maria','Maria','maria','maria123','Garçom'],['u-joao','João','joao','joao123','Caixa']];
-  for(const [id,nome,login,pw,cargo] of U)
-    Repo.list('users').push({id,nome,login,pwHash:await hashPw(login,pw),cargo,ativo:true,role:cargo==='Administrador'?'admin':'staff',perms:permObj(CARGOS[cargo]),demo:true});
+  // Usuários agora vêm exclusivamente do Supabase Auth e da tabela profiles.
   [['espetos','Espetos'],['bebidas','Bebidas'],['cervejas','Cervejas'],['drinks','Drinks'],['porcoes','Porções'],['outros','Outros']]
     .forEach(([id,nome])=>Repo.list('categories').push({id,nome}));
   const ST=[['s-carne','Espeto de carne (un)','un',80,20],['s-frango','Espeto de frango (un)','un',90,20],['s-queijo','Espeto de queijo (un)','un',18,20],['s-linguica','Espeto de linguiça (un)','un',50,20],
@@ -579,7 +583,7 @@ async function seedDemo(){
 const _now=new Date();
 const ui={userId:null,view:'mesas',sel:null,panelOpen:false,modal:null,cfgTab:'estab',draft:null,pay:null,disc:null,
   fm:_now.getMonth(),fy:_now.getFullYear(),pf:'aberto',cq:'',pq:'',pcat:'all',sq:'',busy:false,fkDraft:null,repSess:'',
-  login:{err:'',fails:0,lock:0},keyCap:false,staffNum:'',staffErr:'',staffFrom:'home'};
+  login:{err:'',fails:0,lock:0,mode:'login'},keyCap:false,staffNum:'',staffErr:'',staffFrom:'home'};
 const me=()=>ui.userId?Repo.get('users',ui.userId):null;
 const can=p=>{const u=me();return !!(u&&u.ativo&&(u.role==='admin'||(u.perms&&u.perms[p])))};
 /* Interface simplificada do funcionário (sem valores financeiros): ativa sozinha para
@@ -894,23 +898,67 @@ function custStats(c){
 }
 
 /* ---------- autenticação ---------- */
-async function doLogin(login,pw){
-  const L=ui.login,now=Date.now();
-  if(L.lock>now){L.err=`Muitas tentativas. Aguarde ${Math.ceil((L.lock-now)/1000)} s.`;return render()}
-  login=String(login||'').trim().toLowerCase();
-  const u=Repo.list('users').find(x=>x.login===login);
-  const h=u?await hashPw(u.login,pw):'';
-  if(!u||u.pwHash!==h||!u.ativo){
-    L.fails++;L.err=u&&!u.ativo&&u.pwHash===h?'Este usuário está inativo. Fale com o administrador.':'Login ou senha incorretos.';
-    if(L.fails>=5){L.lock=Date.now()+30000;L.fails=0;L.err='Muitas tentativas. Aguarde 30 s.'}
-    return render();
-  }
-  L.fails=0;L.err='';ui.userId=u.id;
+async function activateAuthUser(authUser){
+  if(!authUser)throw new Error('Sessão inválida. Entre novamente.');
+  const {data,error}=await supabaseClient.from('profiles').select('*').eq('id',authUser.id).single();
+  if(error||!data)throw new Error('Não foi possível carregar seu perfil. Confira se a conta foi criada corretamente.');
+  if(!data.active)throw new Error('Esta conta está desativada. Fale com o administrador.');
+  const cargo=data.cargo|| (data.role==='admin'?'Administrador':'Garçom');
+  const defaults=CARGOS[cargo]||CARGOS['Garçom'];
+  const perms=data.role==='admin'
+    ? permObj(CARGOS['Administrador'])
+    : Object.fromEntries(PERMS.map(p=>[p[0],Boolean(data.permissions&&data.permissions[p[0]]!==undefined?data.permissions[p[0]]:defaults.includes(p[0]))]));
+  const user={id:data.id,nome:data.full_name||authUser.email||'Usuário',login:authUser.email,cargo,
+    ativo:data.active,role:data.role,perms,email:data.email};
+  const list=Repo.list('users'),idx=list.findIndex(x=>x.id===user.id);
+  if(idx>=0)list.splice(idx,1);
+  list.push(user);ui.userId=user.id;ui.login.err='';
   if(staffSimple()){ui.view='staffHome';ui.sel=null;ui.staffNum='';ui.staffErr='';ui.staffFrom='home'}
   else{ui.view=can('verMesas')?'mesas':(NAV.find(n=>can(n[3]))||['mesas'])[0];ui.sel=Repo.get('tables','t2')?'t2':null;ui.panelOpen=false}
-  logAct('Login','Acesso de '+u.nome);render();
+  render();
 }
-function doLogout(){logAct('Logout','');ui.userId=null;ui.modal=null;ui.panelOpen=false;calcHide();render()}
+async function doLogin(email,password){
+  const L=ui.login;
+  if(!supabaseClient){L.err='Não foi possível carregar a conexão segura. Atualize a página e tente novamente.';return render()}
+  L.err='';ui.busy=true;render();
+  try{
+    const {data,error}=await supabaseClient.auth.signInWithPassword({email:String(email||'').trim().toLowerCase(),password});
+    if(error)throw error;
+    await activateAuthUser(data.user);
+    logAct('Login','Acesso de '+(data.user.email||'usuário'));
+  }catch(error){L.err=error.message||'Não foi possível entrar. Confira e-mail e senha.';render()}
+  finally{ui.busy=false}
+}
+async function doSignup(email,password,fullName){
+  const L=ui.login,emailClean=String(email||'').trim().toLowerCase();
+  if(emailClean!=='m4nozk33@gmail.com'){L.err='A criação inicial está reservada ao e-mail administrador cadastrado.';return render()}
+  if(!supabaseClient){L.err='Não foi possível carregar a conexão segura. Atualize a página.';return render()}
+  if(String(password||'').length<8){L.err='Crie uma senha com pelo menos 8 caracteres.';return render()}
+  L.err='';ui.busy=true;render();
+  try{
+    const {data,error}=await supabaseClient.auth.signUp({email:emailClean,password,options:{data:{full_name:String(fullName||'Administrador').trim()||'Administrador'}}});
+    if(error)throw error;
+    if(data.session&&data.user){await activateAuthUser(data.user);toast('Conta administradora criada.','ok')}
+    else{L.mode='login';L.err='Cadastro iniciado. Confira a caixa de entrada do e-mail para confirmar a conta e depois entre.';render()}
+  }catch(error){L.err=error.message||'Não foi possível criar a conta.';render()}
+  finally{ui.busy=false}
+}
+async function restoreAuthSession(){
+  if(!supabaseClient){ui.login.err='A conexão com o Supabase não carregou. Verifique sua internet e atualize a página.';return}
+  const {data,error}=await supabaseClient.auth.getSession();
+  if(error){ui.login.err='Não foi possível restaurar sua sessão. Entre novamente.';return}
+  if(data.session?.user){
+    try{await activateAuthUser(data.session.user)}
+    catch(error){await supabaseClient.auth.signOut();ui.login.err=error.message||'Sessão inválida.';ui.userId=null;render()}
+  }
+}
+async function doLogout(){
+  try{if(supabaseClient)await supabaseClient.auth.signOut()}
+  finally{
+    ui.userId=null;ui.modal=null;ui.panelOpen=false;ui.login.err='';
+    Repo.list('users').length=0;calcHide();render();
+  }
+}
 /* =========================================================
    Telas
    ========================================================= */
@@ -940,18 +988,17 @@ const ACTIONS={
 };
 
 function viewLogin(){
-  return `<div class="login"><form class="lbox" data-form="login" autocomplete="off">
+  const signup=ui.login.mode==='signup';
+  return `<div class="login"><form class="lbox" data-form="login" autocomplete="on">
     ${logo()}
-    <p>Entre com o seu login individual</p>
-    <label class="f">Login<input class="in" id="lg-login" name="login" autocomplete="username" autocapitalize="none" required data-af></label>
-    <label class="f">Senha<input class="in" id="lg-pw" name="senha" type="password" autocomplete="current-password" required></label>
+    <p>${signup?'Crie a conta administradora do AGRComanda':'Entre com seu e-mail e senha'}</p>
+    ${signup?`<label class="f">Nome<input class="in" name="fullName" autocomplete="name" value="Administrador" required data-af></label>`:''}
+    <label class="f">E-mail<input class="in" id="lg-email" name="email" type="email" value="m4nozk33@gmail.com" autocomplete="username" autocapitalize="none" required ${signup?'data-af':''}></label>
+    <label class="f">Senha<input class="in" id="lg-pw" name="senha" type="password" autocomplete="${signup?'new-password':'current-password'}" minlength="${signup?8:1}" required ${signup?'':'data-af'}></label>
     ${ui.login.err?`<div class="err" role="alert">${esc(ui.login.err)}</div>`:''}
-    <button class="btn primary big w" type="submit">${ic('lock')} Entrar</button>
-    <div class="demohint"><b>Modo demonstração</b>
-      <span>Administrador: <code>lucas</code> / <code>admin123</code></span>
-      <span>Garçom: <code>maria</code> / <code>maria123</code></span>
-      <span>Caixa: <code>joao</code> / <code>joao123</code></span>
-      <small>Os dados são fictícios e não são gravados online. A conexão com o Supabase será feita depois.</small></div>
+    <button class="btn primary big w" type="submit" ${ui.busy?'disabled':''}>${ic('lock')} ${ui.busy?'Aguarde...':(signup?'Criar conta administradora':'Entrar')}</button>
+    <button class="btn w" type="button" data-act="authMode" ${ui.busy?'disabled':''}>${signup?'Voltar para entrar':'Primeiro acesso? Criar conta administradora'}</button>
+    <small style="text-align:center;color:var(--muted)">Acesso protegido pelo Supabase. Não compartilhe sua senha.</small>
   </form></div>`;
 }
 
@@ -966,7 +1013,7 @@ function viewShell(){
      <button class="logout" data-act="logout">${ic('logout',26)}<span>Sair</span></button>
    </aside>
    <div class="main">
-     <div class="demo"><span>MODO DEMONSTRAÇÃO</span><span>· dados fictícios · nada é gravado online (Supabase não conectado)</span></div>
+     <div class="demo"><span>LOGIN REAL CONECTADO</span><span>· dados de mesas, pedidos e estoque ainda aguardam migração</span></div>
      <div class="mhead">${logo()}<div class="who"><span>${esc(u.nome)}</span><button class="iconb" data-act="calcToggle" aria-label="Calculadora">${ic('calc')}</button><button class="iconb" data-act="logout" aria-label="Sair">${ic('logout')}</button></div></div>
      ${fbar()}
      <div class="stage ${withPanel?'':'nopanel'}">
@@ -1560,6 +1607,7 @@ function handleAct(act,el){
   switch(act){
   case 'go':return go(d.v);
   case 'logout':return doLogout();
+  case 'authMode':ui.login.mode=ui.login.mode==='signup'?'login':'signup';ui.login.err='';return render();
   case 'fkey':return runKey(d.k);
   case 'addTable':return openAddTable();
   case 'selTable':ui.sel=d.id;ui.panelOpen=true;return render();
@@ -1664,7 +1712,7 @@ async function handleForm(form){
   const name=form.dataset.form,fd=new FormData(form),m=ui.modal;
   const fail=(msg,vals)=>{if(m){m.err=msg;if(vals)m.vals=vals}render()};
   switch(name){
-  case 'login':return doLogin(fd.get('login'),fd.get('senha'));
+  case 'login':return ui.login.mode==='signup'?doSignup(fd.get('email'),fd.get('senha'),fd.get('fullName')):doLogin(fd.get('email'),fd.get('senha'));
   case 'addTable':{const e=addTable(fd.get('num'));if(e){m.err=e;m.val=fd.get('num');return render()}toast('Mesa adicionada.','ok');ui.panelOpen=true;return closeModal()}
   case 'discount':{const t=Repo.get('tables',ui.disc.tableId),e=applyDiscount(t,ui.disc.kind,fd.get('v'));if(e){ui.disc.err=e;ui.disc.value=fd.get('v');return render()}toast('Desconto aplicado.','ok');return closeModal()}
   case 'pay':{const P=ui.pay,t=Repo.get('tables',P.tableId),raw=fd.get('v'),res=addPayment(t,P.method,raw);
@@ -1874,6 +1922,7 @@ calcEl.addEventListener('pointerup',()=>{cdrag=null});
 (async function boot(){
   document.body.appendChild(calcEl);
   await seedDemo();
+  await restoreAuthSession();
   ui.afPending=true;render();
   setInterval(tick,5000);
   setInterval(()=>{if(me()&&!ui.modal&&!ui.keyCap&&!calcEl.contains(document.activeElement))render()},60000);
