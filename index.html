@@ -527,7 +527,7 @@ async function loadOperationalData(){
   }
   const {data:settings,error:settingsError}=await supabaseClient.from('agr_settings').select('data').eq('id','main').maybeSingle();
   if(settingsError)throw settingsError;
-  S.settings=settings?.data||{};
+  S.settings={estab:{nome:'AGRComanda',doc:'',tel:'',end:'',rodape:'Obrigado pela preferência!'},paper:'80',auto:false,printer:'',svc:'http://localhost:9100',fkeys:{...FK_DEFAULT},printKey:'Ctrl+P',stockAuto:true,blockNoStock:false,...(settings?.data||{})};
   if(realtimeChannel){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null}
   realtimeChannel=supabaseClient.channel('agr-operational-data');
   for(const [collection,table] of Object.entries(DATA_TABLES)){
