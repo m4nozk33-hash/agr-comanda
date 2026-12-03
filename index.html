@@ -51,6 +51,7 @@ label.f{display:grid;gap:6px;font-weight:600;font-size:13px;color:var(--muted);m
 .switch input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
 .switch input:checked{background:var(--green)}
 .switch input:checked::after{transform:translateX(18px)}
+.option-group{display:grid;gap:9px}.option-buttons{display:flex;flex-wrap:wrap;gap:9px}.option-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:9px 14px;border:1px solid var(--line);border-radius:12px;background:#0f1730;color:var(--text);font-weight:700;cursor:pointer;transition:.15s}.option-btn input{position:absolute;opacity:0;pointer-events:none}.option-btn:has(input:checked){background:linear-gradient(180deg,var(--purple2),var(--purple));border-color:transparent;box-shadow:0 5px 14px rgba(81,38,232,.25)}.option-btn:focus-within{outline:2px solid var(--blue);outline-offset:2px}.option-btn small{display:block;font-size:11px;font-weight:600;margin-left:7px;color:#d8d0ff}
 
 /* pílulas */
 .pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:99px;font-weight:700;font-size:13px;white-space:nowrap}
@@ -1374,8 +1375,12 @@ function cfgAddons(){
  return `<div class="tools"><div><h3 style="margin:0">Catálogo de adicionais</h3><small class="muted">Cadastre opções extras e seus preços.</small></div><button class="btn primary" data-act="newAddon">${ic('plus')} Novo adicional</button></div><div class="pgrid">${list.length?list.map(a=>`<article class="prod ${a.ativo===false?'off':''}"><div class="prodtop"><div><b>${esc(a.nome)}</b><small>${a.ativo===false?'Inativo':'Ativo'}</small></div></div><div class="price">${brl(Number(a.preco)||0)}</div><div class="acts"><button class="btn sm" data-act="editAddon" data-id="${a.id}">Editar</button><button class="btn sm" data-act="toggleAddon" data-id="${a.id}">${a.ativo===false?'Ativar':'Desativar'}</button><button class="btn sm danger" data-act="delAddon" data-id="${a.id}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum adicional cadastrado.</div>'}</div>`;
 }
 function mItemOptions(m){
- const p=Repo.get('products',m.pid),catalog=(cfg().addons||[]).filter(a=>a.ativo!==false&&(p.addonIds||[]).includes(a.id)),choices=p.choiceOptions||[];
- return modalShell('Personalizar '+esc(p.nome),`<form class="form" data-form="itemOptions"><input type="hidden" name="pid" value="${p.id}">${choices.length?`<b>Escolha uma opção</b>${choices.map((x,i)=>`<label class="switch"><input type="radio" name="choice" value="${esc(x)}" ${i===0?'checked':''}> ${esc(x)}</label>`).join('')}`:''}${catalog.length?`<div style="margin-top:12px"><b>Adicionais</b>${catalog.map(a=>`<label class="switch"><input type="checkbox" name="addonIds" value="${a.id}"> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join('')}</div>`:''}${m.err?`<div class="err">${esc(m.err)}</div>`:''}<div class="mf"><button type="button" class="btn" data-act="cancelItemOptions">Cancelar</button><button class="btn primary" type="submit">Adicionar ao pedido</button></div></form>`);
+ const p=Repo.get('products',m.pid);if(!p)return '';
+ const catalog=(cfg().addons||[]).filter(a=>a.ativo!==false&&(p.addonIds||[]).includes(a.id)),choices=p.choiceOptions||[];
+ return modalShell('Personalizar '+esc(p.nome),`<form class="form" data-form="itemOptions"><input type="hidden" name="pid" value="${p.id}">
+ ${choices.length?`<div class="option-group"><b>Escolha uma opção</b><div class="option-buttons">${choices.map((x,i)=>`<label class="option-btn"><input type="radio" name="choice" value="${esc(x)}" ${i===0?'checked':''}><span>${esc(x)}</span></label>`).join('')}</div></div>`:''}
+ ${catalog.length?`<div class="option-group" style="margin-top:4px"><b>Adicionais</b><small class="muted">Toque para selecionar os adicionais desejados.</small><div class="option-buttons">${catalog.map(a=>`<label class="option-btn"><input type="checkbox" name="addonIds" value="${a.id}"><span>${esc(a.nome)} <small>+${brl(a.preco)}</small></span></label>`).join('')}</div></div>`:''}
+ ${m.err?`<div class="err">${esc(m.err)}</div>`:''}<div class="mf"><button type="button" class="btn" data-act="cancelItemOptions">Cancelar</button><button class="btn primary" type="submit">Adicionar ao pedido</button></div></form>`);
 }
 function mAddon(m){
  const v=m.vals||{};
