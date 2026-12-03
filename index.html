@@ -449,6 +449,54 @@ body:has(.staffui){overflow-y:auto;background:#000}
   .mhead .who span{max-width:68px}.vhead h1{font-size:20px}
   .tstats{gap:6px}.stat{padding:8px}.stat b{font-size:15px}.kpi{padding:9px}
 }
+
+/* Mobile: menu fixo em grade compacta, sem rolagem lateral */
+@media (max-width:719px){
+  html,body{height:100%;overflow:hidden}
+  .app{height:100dvh;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .main{min-height:0;height:100%;padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+  .stage{min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:8px}
+  .side{
+    position:fixed!important;z-index:60;left:0;right:0;bottom:0;
+    width:100%;height:calc(82px + env(safe-area-inset-bottom,0px));
+    min-height:0;margin:0!important;
+    padding:5px 5px max(5px,env(safe-area-inset-bottom,0px))!important;
+    display:flex;align-items:stretch;justify-content:center;
+    overflow:hidden!important;overscroll-behavior:none;
+    background:#10172c;border-top:1px solid rgba(170,180,204,.2);
+    box-shadow:0 -5px 18px rgba(0,0,0,.24)
+  }
+  .side .brand,.side .usercard,.side .logout{display:none!important}
+  .nav{
+    display:grid!important;width:100%;height:100%;min-width:0;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(0,1fr));
+    gap:2px!important;align-items:stretch;justify-content:stretch
+  }
+  .navb{
+    display:flex;flex:initial!important;min-width:0!important;max-width:none!important;
+    width:100%;height:100%;min-height:0!important;
+    padding:3px 1px!important;gap:1px!important;
+    border-radius:7px!important;flex-direction:column;
+    align-items:center;justify-content:center;
+    font-size:8px!important;line-height:1!important;
+    text-align:center;white-space:nowrap;overflow:hidden
+  }
+  .navb svg{width:15px!important;height:15px!important;min-width:15px}
+  .navb span{
+    display:block!important;width:100%;max-width:100%;
+    font-size:8px!important;line-height:1.05!important;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+  }
+  .navb.on{box-shadow:none!important}
+}
+@media (max-width:360px){
+  .main{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  .side{height:calc(78px + env(safe-area-inset-bottom,0px))}
+  .navb{font-size:7px!important}
+  .navb svg{width:13px!important;height:13px!important;min-width:13px}
+  .navb span{font-size:7px!important}
+}
 </style>
 
 <div id="root"></div><div id="toasts" aria-live="polite"></div>
