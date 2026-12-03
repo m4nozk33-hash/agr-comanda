@@ -1087,6 +1087,26 @@ function staffFindTable(){
   if(!Number.isInteger(n))return null;
   return Repo.list('tables').find(t=>t.num===n)||null;
 }
+async function staffOpenEnteredTable(){
+  const raw=String(ui.staffNum||'').trim(),num=Number(raw);
+  if(!raw||!Number.isInteger(num)||num<1||num>999){ui.staffErr='Informe um número de mesa entre 1 e 999.';return render()}
+  if(ui.staffCreating)return;
+  ui.staffCreating=true;ui.staffErr='Verificando mesa...';render();
+  try{
+    let t=Repo.list('tables').find(x=>Number(x.num)===num);
+    if(!t){
+      if(!supabaseClient)throw new Error('Sem conexão com o banco de dados. Não foi possível salvar a mesa.');
+      t={id:uid(),num,openedAt:null,userId:null,customerId:null,discount:null,billPrinted:false};
+      Repo.list('tables').push(t);
+      try{await adapter.insert('tables',t)}
+      catch(error){const list=Repo.list('tables'),idx=list.findIndex(x=>x.id===t.id);if(idx>=0)list.splice(idx,1);throw error}
+      logAct('Mesa criada','Mesa '+PAD(num));
+    }
+    ui.staffErr='';ui.sel=t.id;ui.staffFrom='home';ui.view='staffTable';
+  }catch(error){
+    ui.staffErr='Não foi possível criar e salvar a mesa. '+(error?.message||'Confira a conexão e tente novamente.');
+  }finally{ui.staffCreating=false;render()}
+}
 function staffHomeView(){
   return `<div class="sf-logo">${ic('table',72)}<b>AGR<i>Comanda</i></b></div>
    <div class="sf-sub">Painel do Funcionário</div>
@@ -1660,8 +1680,8 @@ function handleAct(act,el){
   case 'pf':ui.pf=d.v;return render();
   case 'openTableOf':ui.sel=d.id;ui.view='mesas';ui.panelOpen=true;ui.resetView=true;return render();
   /* interface simplificada do funcionário */
-  case 'staffLancar':{const t=staffFindTable();if(!t){ui.staffErr='Mesa não encontrada. Confira o número e tente novamente.';return render()}ui.staffErr='';ui.sel=t.id;ui.staffFrom='home';ui.view='staffTable';return render()}
-  case 'staffConsulta':{if(!String(ui.staffNum).trim()){ui.staffErr='Informe o número da mesa para consultar.';return render()}const t=staffFindTable();if(!t){ui.staffErr='Mesa não encontrada. Confira o número e tente novamente.';return render()}ui.staffErr='';ui.sel=t.id;ui.staffFrom='home';ui.view='staffTable';return render()}
+  case 'staffLancar':return staffOpenEnteredTable()
+  case 'staffConsulta':return staffOpenEnteredTable()
   case 'staffVerMesas':ui.staffErr='';ui.view='staffMesas';return render();
   case 'staffSelTable':ui.sel=d.id;ui.staffFrom='mesas';ui.view='staffTable';return render();
   case 'staffBack':ui.view=(ui.view==='staffTable'&&ui.staffFrom==='mesas')?'staffMesas':'staffHome';return render();
