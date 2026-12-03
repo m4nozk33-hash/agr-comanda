@@ -593,7 +593,7 @@ const can=p=>{const u=me();return !!(u&&u.ativo&&(isAdminUser(u)||(u.perms&&u.pe
    cargos sem nenhuma permissão financeira/administrativa, ex.: Garçom. Administrador e
    Caixa continuam com o painel completo — nada muda para eles. */
 const FIN_PERMS=['gerirMesas','descontos','pagar','estornar','clientes','editarProdutos','estoque','faturamento','relatorios','caixa','config'];
-const staffSimple=()=>{const u=me();return !!(u&&u.role!=='admin'&&can('lancarPedidos')&&!FIN_PERMS.some(p=>can(p)))};
+const staffSimple=()=>{const u=me();return !!(u&&!isAdminUser(u)&&can('lancarPedidos')&&!FIN_PERMS.some(p=>can(p)))};
 const cfg=()=>Repo.settings();
 const curCash=()=>Repo.list('cash').find(c=>!c.closedAt)||null;
 const cols=()=>cfg().paper==='58'?32:48;
