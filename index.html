@@ -519,13 +519,18 @@ const Repo={
 };
 async function loadOperationalData(){
   if(!supabaseClient)throw new Error('Supabase indisponível.');
+  const readPerms={tables:'verMesas',orders:'verPedidos',products:'verProdutos',categories:'verProdutos',stock:'estoque',stockMoves:'estoque',customers:'clientes',sales:'faturamento',payments:'pagar',cash:'caixa',printJobs:'imprimir',activity:'relatorios'};
   for(const [collection,table] of Object.entries(DATA_TABLES)){
+    if(readPerms[collection]&&!can(readPerms[collection])){S.cols[collection]=[];continue}
     const {data,error}=await supabaseClient.from(table).select('id,data');
     if(error)throw error;
     S.cols[collection]=(data||[]).map(row=>row.data).filter(Boolean);
   }
-  const {data:settings,error:settingsError}=await supabaseClient.from('agr_settings').select('data').eq('id','main').maybeSingle();
-  if(settingsError)throw settingsError;
+  let settings=null;
+  if(can('config')){
+    const {data,error}=await supabaseClient.from('agr_settings').select('data').eq('id','main').maybeSingle();
+    if(error)throw error;settings=data;
+  }
   S.settings={estab:{nome:'AGRComanda',doc:'',tel:'',end:'',rodape:'Obrigado pela preferência!'},paper:'80',auto:false,printer:'',svc:'http://localhost:9100',fkeys:{...FK_DEFAULT},printKey:'Ctrl+P',stockAuto:true,blockNoStock:false,...(settings?.data||{})};
   if(realtimeChannel){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null}
   realtimeChannel=supabaseClient.channel('agr-operational-data');
@@ -1325,7 +1330,8 @@ create table activity_log (id bigserial primary key, em timestamptz default now(
 --   update print_jobs set status='imprimindo' where id=$1 and status='pendente' returning *;`;
 
 function viewConfig(){
-  const tabs=[['estab','Estabelecimento'],['func','Funcionários'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
+  const tabs=[['estab','Estabelecimento'],...(me()?.role==='admin'?[['func','Funcionários']]:[]),['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
+  if(ui.cfgTab==='func'&&me()?.role!=='admin')ui.cfgTab='estab';
   const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
   return vhead('gear','Configurações','Área administrativa do estabelecimento')
    +`<div class="tabs" role="tablist">${tabs.map(t=>`<button class="tab ${ui.cfgTab===t[0]?'on':''}" role="tab" data-act="cfgTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body()}`;
@@ -1727,7 +1733,7 @@ function handleAct(act,el){
   case 'cashMove':return openModal({type:'cashMove',t:d.t});
   case 'cashClose':return openModal({type:'cashClose'});
   /* configurações */
-  case 'cfgTab':ui.cfgTab=d.v;ui.resetView=true;return render();
+  case 'cfgTab':if(d.v==='func'&&me()?.role!=='admin')return toast('Acesso restrito ao administrador.','bad');ui.cfgTab=d.v;ui.resetView=true;return render();
   case 'newUser':if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');return openModal({type:'user',id:null,pw:'',vals:{nome:'',login:'',cargo:'Garçom',ativo:true,perms:permObj(CARGOS['Garçom'])}});
   case 'editUser':{if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);if(!u||u.role!=='staff')return toast('Funcionário não encontrado.','bad');return openModal({type:'user',id:u.id,pw:'',vals:{nome:u.nome,login:u.login,cargo:u.cargo,ativo:u.ativo,perms:{...u.perms}}})}
   case 'delUser':{if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);
