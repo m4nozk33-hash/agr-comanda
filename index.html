@@ -1220,7 +1220,7 @@ function viewPedidos(){
    +(os.length?`<div class="feed">${os.map(o=>{
      const j=o.printJobId&&Repo.get('printJobs',o.printJobId),jl=j?jobLabel[j.status]:null;
      return `<article class="ord ${now-o.at<60000?'fresh':''}"><header><h3>Mesa ${PAD(o.tableNum)}</h3><span class="pill ${jl?jl[1]:'gray'} nodot">${jl?jl[0]:(o.demo?'Dado de demonstração':'Sem impressão automática')}</span></header>
-      <small>${ic('user',13)} ${esc(o.userName)} · ${fmtTime(o.at)} · há ${elapsed(now-o.at)}${o.saleId?' · mesa fechada':''}</small>
+      <small class="order-meta">${ic('user',13)} <b>Lançado por:</b> ${esc(o.userName||'Funcionário não identificado')} · <b>Horário:</b> ${fmtDT(o.at)} · há ${elapsed(now-o.at)}${o.saleId?' · mesa fechada':''}</small>
       <ul>${o.items.map(i=>`<li><b>${i.qtd}x</b><span>${esc(i.nome)}${i.obs?`<small> — ${esc(i.obs)}</small>`:''}</span></li>`).join('')}</ul>
       <div class="acts" style="justify-content:flex-start">${!o.saleId?`<button class="btn sm" data-act="openTableOf" data-id="${o.tableId}">${ic('table',16)} Ver mesa</button>`:''}${can('imprimir')?`<button class="btn sm" data-act="reprint" data-o="${o.id}">${ic('printer',16)} Reimprimir (2ª via)</button>`:''}</div></article>`}).join('')}</div>`
      :`<div class="card empty">Nenhum pedido ${ui.pf==='aberto'?'em aberto':'hoje'}.</div>`);
