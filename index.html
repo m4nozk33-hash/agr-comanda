@@ -1794,19 +1794,19 @@ async function handleForm(form){
     if(m.link){const t=Repo.get('tables',ui.sel);if(t){openTableIfNeeded(t);Repo.update('tables',t.id,{customerId:id})}}
     return closeModal()}
   case 'user':{
-    const v=snapUser(fd,m),senha=String(fd.get('senha')||''),login=String(v.login||'').trim().toLocaleLowerCase('pt-BR'),nome=String(v.nome||'').trim();
-    if(nome.length<2||nome.length>60)return fail('Informe o nome completo (2 a 60 caracteres).',v);
-    if(login.length<3||login.length>40||! /^[\\p{L}\\p{N}.]+$/u.test(login))return fail('Usuário inválido: use de 3 a 40 letras e números, sem espaços ou hífens; ponto é permitido.',v);
-    if(!m.id&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
-    if(senha&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
+    const v=snapUser(fd,m),senha=String(fd.get('senha')||''),failUser=msg=>{m.pw=senha;return fail(msg,v)},login=String(v.login||'').trim().toLocaleLowerCase('pt-BR'),nome=String(v.nome||'').trim();
+    if(nome.length<2||nome.length>60)return failUser('Informe o nome completo (2 a 60 caracteres).',v);
+    if(login.length<3||login.length>40||! /^[\p{L}\p{N}.]+$/u.test(login))return failUser('Usuário inválido: use de 3 a 40 letras e números, sem espaços ou hífens; ponto é permitido.',v);
+    if(!m.id&&senha.length<8)return failUser('A senha precisa ter ao menos 8 caracteres.',v);
+    if(senha&&senha.length<8)return failUser('A senha precisa ter ao menos 8 caracteres.',v);
     const payload={action:m.id?'update':'create',username:login,full_name:nome,cargo:v.cargo,permissions:v.perms};
     if(m.id)payload.id=m.id;
     payload.password=senha;
     if(m.id)payload.active=Boolean(v.ativo);
     const {data,error}=await supabaseClient.functions.invoke('employee-access',{body:payload});
-    if(error)return fail(data?.error||error.message||'Não foi possível salvar o funcionário.',v);
-    if(data?.error)return fail(data.error,v);
-    try{await loadEmployees()}catch(e){return fail('Funcionário salvo, mas não foi possível atualizar a lista: '+e.message,v)}
+    if(error)return failUser(data?.error||error.message||'Não foi possível salvar o funcionário.',v);
+    if(data?.error)return failUser(data.error,v);
+    try{await loadEmployees()}catch(e){return failUser('Funcionário salvo, mas não foi possível atualizar a lista: '+e.message,v)}
     logAct(m.id?'Funcionário editado':'Funcionário criado',nome);
     toast('Funcionário salvo no Supabase.','ok');return closeModal()}
   case 'cashOpen':{const v=parseMoney(fd.get('v'));if(isNaN(v)||v<0)return fail('Informe um valor inicial válido.');
