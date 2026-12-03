@@ -906,27 +906,29 @@ async function activateAuthUser(authUser){
   const {data,error}=await supabaseClient.from('profiles').select('*').eq('id',authUser.id).single();
   if(error||!data)throw new Error('Não foi possível carregar seu perfil. Confira se a conta foi criada corretamente.');
   if(!data.active)throw new Error('Esta conta está desativada. Fale com o administrador.');
-  const cargo=data.cargo|| (data.role==='admin'?'Administrador':'Garçom');
+  const normalizedRole=String(data.role||'').trim().toLowerCase();
+  const admin=isAdminUser({id:data.id,email:data.email||authUser.email,role:normalizedRole});
+  const cargo=data.cargo|| (admin?'Administrador':'Garçom');
   const defaults=CARGOS[cargo]||CARGOS['Garçom'];
-  const perms=data.role==='admin'
+  const perms=admin
     ? permObj(CARGOS['Administrador'])
     : Object.fromEntries(PERMS.map(p=>[p[0],Boolean(data.permissions&&data.permissions[p[0]]!==undefined?data.permissions[p[0]]:defaults.includes(p[0]))]));
   const user={id:data.id,nome:data.full_name||authUser.email||'Usuário',login:data.username||authUser.email,cargo,
-    ativo:data.active,role:data.role,perms,email:data.email};
+    ativo:!!data.active,role:normalizedRole,perms,email:data.email||authUser.email};
   const list=Repo.list('users'),idx=list.findIndex(x=>x.id===user.id);
   if(idx>=0)list.splice(idx,1);
   list.push(user);ui.userId=user.id;ui.login.err='';
   try{
     await loadOperationalData();
-    if(data.role==='admin')await loadEmployees();
+    if(admin)await loadEmployees();
     else S.cols.users=[user];
   }catch(loadError){ui.userId=null;Repo.list('users').length=0;throw new Error('Não foi possível carregar os dados ou funcionários: '+(loadError.message||'erro de conexão'))}
   if(staffSimple()){ui.view='staffHome';ui.sel=null;ui.staffNum='';ui.staffErr='';ui.staffFrom='home'}
-  else{ui.view=can('verMesas')?'mesas':(NAV.find(n=>can(n[3]))||['mesas'])[0];ui.sel=Repo.get('tables','t2')?'t2':null;ui.panelOpen=false}
+  else{ui.view=can('verMesas')?'mesas':(NAV.find(n=>n[3]==='__admin__'?isAdminUser(me()):can(n[3]))||['mesas'])[0];ui.sel=Repo.get('tables','t2')?'t2':null;ui.panelOpen=false}
   render();
 }
 async function loadEmployees(){
-  if(!me()||me().role!=='admin')throw new Error('Acesso restrito ao administrador.');
+  if(!isAdminUser(me()))throw new Error('Acesso restrito ao administrador.');
   const {data,error}=await supabaseClient.from('profiles').select('id,email,username,full_name,role,active,cargo,permissions').eq('role','staff').order('full_name');
   if(error)throw error;
   S.cols.users=(data||[]).map(p=>{
@@ -1006,7 +1008,7 @@ async function doLogout(){
 /* =========================================================
    Telas
    ========================================================= */
-const NAV=[['mesas','Mesas','home','verMesas'],['pedidos','Pedidos','clip','verPedidos'],['clientes','Clientes','users','clientes'],['produtos','Produtos','bag','verProdutos'],
+const NAV=[['mesas','Mesas','home','verMesas'],['pedidos','Pedidos','clip','verPedidos'],['clientes','Clientes','users','clientes'],['funcionarios','Funcionários','users','__admin__'],['produtos','Produtos','bag','verProdutos'],
  ['estoque','Controle de Estoque','box','estoque'],['faturamento','Faturamento','chart','faturamento'],['relatorios','Relatórios','file','relatorios'],
  ['caixa','Fechamento de Caixa','cashreg','caixa'],['configuracoes','Configurações','gear','config']];
 
@@ -1047,7 +1049,7 @@ function viewLogin(){
 }
 
 function viewShell(){
-  const u=me(),nav=NAV.filter(n=>can(n[3])),cx=curCash(),withPanel=ui.view==='mesas';
+  const u=me(),nav=NAV.filter(n=>n[3]==='__admin__'?isAdminUser(u):can(n[3])),cx=curCash(),withPanel=ui.view==='mesas';
   return `<div class="app">
    <aside class="side">
      <div class="brand">${logo()}</div>
@@ -1078,6 +1080,7 @@ function fbar(){
 
 function viewBody(){
   switch(ui.view){
+    case 'funcionarios':return vhead('users','Funcionários','Cadastro, acesso e permissões da equipe')+cfgFunc();
     case 'pedidos':return viewPedidos();
     case 'clientes':return viewClientes();
     case 'produtos':return viewProdutos();
@@ -1332,8 +1335,7 @@ create table activity_log (id bigserial primary key, em timestamptz default now(
 --   update print_jobs set status='imprimindo' where id=$1 and status='pendente' returning *;`;
 
 function viewConfig(){
-  const tabs=[['estab','Estabelecimento'],...(me()?.role==='admin'?[['func','Funcionários']]:[]),['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
-  if(ui.cfgTab==='func'&&me()?.role!=='admin')ui.cfgTab='estab';
+  const tabs=[['estab','Estabelecimento'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
   const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
   return vhead('gear','Configurações','Área administrativa do estabelecimento')
    +`<div class="tabs" role="tablist">${tabs.map(t=>`<button class="tab ${ui.cfgTab===t[0]?'on':''}" role="tab" data-act="cfgTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body()}`;
@@ -1582,8 +1584,8 @@ function tick(){
 
 /* ---------- navegação e janelas ---------- */
 function go(v){
-  const n=NAV.find(x=>x[0]===v);
-  if(!n||!can(n[3]))return toast('Você não tem permissão para acessar esta área.','bad');
+  const n=NAV.find(x=>x[0]===v),allowed=n&&(n[3]==='__admin__'?isAdminUser(me()):can(n[3]));
+  if(!allowed)return toast('Você não tem permissão para acessar esta área.','bad');
   ui.view=v;ui.panelOpen=false;ui.resetView=true;render();
 }
 function openModal(m){if(m.type==='confirm'&&ui.modal)m.prev=ui.modal;ui.modal=m;ui.afPending=true;render()}
@@ -1735,10 +1737,10 @@ function handleAct(act,el){
   case 'cashMove':return openModal({type:'cashMove',t:d.t});
   case 'cashClose':return openModal({type:'cashClose'});
   /* configurações */
-  case 'cfgTab':if(d.v==='func'&&me()?.role!=='admin')return toast('Acesso restrito ao administrador.','bad');ui.cfgTab=d.v;ui.resetView=true;return render();
-  case 'newUser':if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');return openModal({type:'user',id:null,pw:'',vals:{nome:'',login:'',cargo:'Garçom',ativo:true,perms:permObj(CARGOS['Garçom'])}});
-  case 'editUser':{if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);if(!u||u.role!=='staff')return toast('Funcionário não encontrado.','bad');return openModal({type:'user',id:u.id,pw:'',vals:{nome:u.nome,login:u.login,cargo:u.cargo,ativo:u.ativo,perms:{...u.perms}}})}
-  case 'delUser':{if(!me()||me().role!=='admin')return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);
+  case 'cfgTab':ui.cfgTab=d.v;ui.resetView=true;return render();
+  case 'newUser':if(!isAdminUser(me()))return toast('Acesso restrito ao administrador.','bad');return openModal({type:'user',id:null,pw:'',vals:{nome:'',login:'',cargo:'Garçom',ativo:true,perms:permObj(CARGOS['Garçom'])}});
+  case 'editUser':{if(!isAdminUser(me()))return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);if(!u||u.role!=='staff')return toast('Funcionário não encontrado.','bad');return openModal({type:'user',id:u.id,pw:'',vals:{nome:u.nome,login:u.login,cargo:u.cargo,ativo:u.ativo,perms:{...u.perms}}})}
+  case 'delUser':{if(!isAdminUser(me()))return toast('Acesso restrito ao administrador.','bad');const u=Repo.get('users',d.id);
     if(!u||u.role!=='staff')return toast('Funcionário não encontrado.','bad');
     return openModal({type:'confirm',title:u.ativo?'Desativar funcionário':'Ativar funcionário',msg:`${u.ativo?'Desativar':'Ativar'} o acesso de ${u.nome}? A conta e o histórico serão mantidos.`,ok:u.ativo?'Desativar':'Ativar',danger:u.ativo,fn:async()=>{try{await employeeAccess('update',{id:u.id,active:!u.ativo});await loadEmployees();logAct(u.ativo?'Funcionário desativado':'Funcionário ativado',u.nome);toast('Status atualizado no Supabase.','ok')}catch(e){toast(e.message||'Não foi possível alterar o status.','bad')}}})}
   case 'testPrint':{const doc=tkTeste();enqueuePrint(doc);logAct('Teste de impressão','');return openModal({type:'ticket',docs:[doc],idx:0})}
@@ -1805,7 +1807,7 @@ async function handleForm(form){
     if(m.link){const t=Repo.get('tables',ui.sel);if(t){openTableIfNeeded(t);Repo.update('tables',t.id,{customerId:id})}}
     return closeModal()}
   case 'user':{
-    if(!me()||me().role!=='admin')return fail('Somente o administrador pode gerenciar funcionários.');
+    if(!isAdminUser(me()))return fail('Somente o administrador pode gerenciar funcionários.');
     const v=snapUser(fd,m),senha=String(fd.get('senha')||''),login=v.login.trim(),nome=v.nome.trim();
     if(nome.length<2)return fail('Informe o nome completo.',v);
     if(!/^[\p{L}\p{N}._ -]{3,40}$/u.test(login))return fail('Usuário: use de 3 a 40 letras, números, espaços, ponto, hífen ou sublinhado.',v);
