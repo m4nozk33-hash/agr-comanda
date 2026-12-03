@@ -1242,14 +1242,14 @@ function viewClientes(){
 const prodImg=p=>`<div class="pimg">${p.img?`<img src="${esc(p.img)}" alt="">`:esc((p.nome||'?').trim().charAt(0).toUpperCase())}</div>`;
 function viewProdutos(){
   const cats=Repo.list('categories'),q=norm(ui.pq),edit=can('editarProdutos');
-  let ps=Repo.list('products').filter(p=>(ui.pcat==='all'||p.catId===ui.pcat)&&(!q||norm(p.nome).includes(q)));
+  let ps=Repo.list('products').filter(p=>(ui.pcat==='all'||p.catId===ui.pcat)&&(!q||norm(p.nome).includes(q))).sort((a,b)=>String(a.grupo||'').localeCompare(String(b.grupo||''),'pt-BR')||a.nome.localeCompare(b.nome,'pt-BR'));
   if(!edit)ps=ps.filter(p=>p.ativo);
   return vhead('bag','Produtos',edit?'Cadastro, preços, categorias e disponibilidade':'Consulta de produtos e preços',
     edit?`<button class="btn" data-act="openCats">Categorias</button><button class="btn primary" data-act="newProduct">${ic('plus')} Novo produto</button>`:'')
    +`<div class="tools"><input class="in" id="pq" placeholder="Buscar produto" value="${esc(ui.pq)}" data-in="pq" aria-label="Buscar produto"></div>
    <div class="chips" style="margin-bottom:14px"><button class="chip ${ui.pcat==='all'?'on':''}" data-act="pcat" data-v="all">Todos</button>${cats.map(c=>`<button class="chip ${ui.pcat===c.id?'on':''}" data-act="pcat" data-v="${c.id}">${esc(c.nome)}</button>`).join('')}</div>`
    +(ps.length?`<div class="pgrid">${ps.map(p=>{const c=Repo.get('categories',p.catId),si=p.stockItemId&&Repo.get('stock',p.stockItemId);
-     return `<article class="prod ${p.ativo?'':'off'}"><div class="prodtop">${prodImg(p)}<div style="min-width:0"><b>${esc(p.nome)}</b><small>${esc(c?c.nome:'Sem categoria')}</small></div></div>
+     return `<article class="prod ${p.ativo?'':'off'}"><div class="prodtop">${prodImg(p)}<div style="min-width:0"><b>${esc(p.nome)}</b><small>${esc(c?c.nome:'Sem categoria')}${p.grupo?' · '+esc(p.grupo):''}</small></div></div>
       <div class="price">${brl(p.preco)}</div>${p.desc?`<small>${esc(p.desc)}</small>`:''}
       ${si?`<small>Estoque: ${esc(si.nome)} · ${si.qtd}</small>`:''}
       ${edit?`<div class="acts" style="justify-content:space-between"><span class="pill ${p.ativo?'green':'gray'} nodot">${p.ativo?'Ativo':'Inativo'}</span><div class="acts"><button class="iconb sm" data-act="toggleProduct" data-id="${p.id}" aria-label="${p.ativo?'Desativar':'Ativar'}" title="${p.ativo?'Desativar':'Ativar'}">${ic('power',16)}</button><button class="iconb sm" data-act="editProduct" data-id="${p.id}" aria-label="Editar">${ic('edit',16)}</button><button class="iconb sm" data-act="delProduct" data-id="${p.id}" aria-label="Excluir">${ic('trash',16)}</button></div></div>`:''}</article>`}).join('')}</div>`
@@ -1477,14 +1477,14 @@ function mAddTable(m){
 function mComposer(){
   const d=ui.draft;if(!d)return '';
   const t=Repo.get('tables',d.tableId),cats=Repo.list('categories');
-  let ps=Repo.list('products').filter(p=>p.ativo&&(d.cat==='all'||p.catId===d.cat)&&(!d.q||norm(p.nome).includes(norm(d.q))));
+  let ps=Repo.list('products').filter(p=>p.ativo&&(d.cat==='all'||p.catId===d.cat)&&(!d.q||norm(p.nome).includes(norm(d.q)))).sort((a,b)=>String(a.grupo||'').localeCompare(String(b.grupo||''),'pt-BR')||a.nome.localeCompare(b.nome,'pt-BR'));
   const qty=id=>(d.items.find(i=>i.productId===id)||{}).qtd||0,block=cfg().blockNoStock&&cfg().stockAuto;
   const total=draftTotal(),n=sum(d.items,i=>i.qtd),hide=staffSimple();
   return modalShell(`Mesa ${PAD(t.num)} · Lançar pedido`,`<div class="comp"><div class="comp-l">
     <input class="in" id="cq" placeholder="Buscar produto" value="${esc(d.q)}" data-in="dq" aria-label="Buscar produto">
     <div class="chips" data-scroll="chips"><button class="chip ${d.cat==='all'?'on':''}" data-act="dcat" data-v="all">Todos</button>${cats.map(c=>`<button class="chip ${d.cat===c.id?'on':''}" data-act="dcat" data-v="${c.id}">${esc(c.nome)}</button>`).join('')}</div>
     <div class="plist" data-scroll="plist">${ps.map(p=>{const q=qty(p.id),si=p.stockItemId&&cfg().stockAuto?Repo.get('stock',p.stockItemId):null,out=block&&si&&si.qtd<=0;
-      return `<div class="pc">${prodImg(p)}<div class="pinfo"><b>${esc(p.nome)}</b>${hide?'':`<small class="money">${brl(p.preco)}</small>`}${si&&si.qtd<=0?' <span class="tag">sem estoque</span>':''}</div>
+      return `<div class="pc">${prodImg(p)}<div class="pinfo"><b>${esc(p.nome)}</b>${p.grupo?`<small class="muted">${esc(p.grupo)}</small>`:''}${hide?'':`<small class="money">${brl(p.preco)}</small>`}${si&&si.qtd<=0?' <span class="tag">sem estoque</span>':''}</div>
       ${q?`<div class="step"><button data-act="dDec" data-p="${p.id}" aria-label="Diminuir">−</button><span class="num">${q}</span><button class="pl" data-act="dInc" data-p="${p.id}" aria-label="Aumentar">+</button></div>`:`<button class="step-add btn primary sm" style="min-width:44px;min-height:44px" ${out?'disabled':''} data-act="dInc" data-p="${p.id}" aria-label="Adicionar ${esc(p.nome)}">${ic('plus',18)}</button>`}</div>`}).join('')||'<div class="empty">Nenhum produto.</div>'}</div></div>
     <div class="comp-r"><h4 style="font-size:16px">Novo pedido</h4>
      <div class="cart" data-scroll="cart">${d.items.length?d.items.map(l=>{const p=Repo.get('products',l.productId);
@@ -1548,6 +1548,7 @@ function mProduct(m){
   const v=m.vals,cats=Repo.list('categories'),st=[...Repo.list('stock')].sort((a,b)=>a.nome.localeCompare(b.nome)),addons=(cfg().addons||[]).filter(a=>a.ativo!==false);
   return modalShell(m.id?'Editar produto':'Novo produto',`<form class="form" data-form="product">
    <label class="f">Nome<input class="in" name="nome" value="${esc(v.nome)}" required maxlength="50" data-af></label>
+   <label class="f">Grupo / seção<input class="in" name="grupo" value="${esc(v.grupo||'')}" maxlength="40" placeholder="Ex.: Caipirinhas, Drinks com gin"></label>
    <div class="grid2"><label class="f">Categoria<select class="in" name="catId" required>${cats.map(c=>`<option value="${c.id}" ${v.catId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
    <label class="f">Preço (R$)<input class="in" name="preco" inputmode="decimal" value="${v.preco!==''?money2(v.preco):''}" placeholder="0,00" required></label></div>
    <label class="f">Descrição<textarea class="in" name="desc" maxlength="120">${esc(v.desc)}</textarea></label>
@@ -1692,7 +1693,7 @@ function copyText(text,msg='Copiado.'){
 function readImage(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>{const img=new Image();img.onload=()=>{const s=Math.min(1,240/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.82))};img.onerror=rej;img.src=fr.result};fr.onerror=rej;fr.readAsDataURL(file)})}
 const intIn=(v,min=0,max=1e6)=>{const n=Number(v);return Number.isInteger(n)&&n>=min&&n<=max?n:null};
 const firstCat=()=>(Repo.list('categories')[0]||{}).id||'';
-function snapProduct(fd){const p=parseMoney(fd.get('preco'));return{nome:fd.get('nome')||'',catId:fd.get('catId')||'',preco:isNaN(p)?'':p,desc:fd.get('desc')||'',stockItemId:fd.get('stockItemId')||'',baixa:Number(fd.get('baixa'))||0,ativo:fd.has('ativo')}}
+function snapProduct(fd){const p=parseMoney(fd.get('preco'));return{nome:fd.get('nome')||'',grupo:fd.get('grupo')||'',catId:fd.get('catId')||'',preco:isNaN(p)?'':p,desc:fd.get('desc')||'',stockItemId:fd.get('stockItemId')||'',baixa:Number(fd.get('baixa'))||0,ativo:fd.has('ativo')}}
 function snapUser(fd,m){const perms={};PERMS.forEach(([k])=>perms[k]=fd.has('p_'+k));return{nome:fd.get('nome')||'',login:fd.get('login')||'',cargo:fd.get('cargo')||'Garçom',ativo:m.id===ui.userId?true:fd.has('ativo'),perms}}
 
 /* ---------- ações (cliques) ---------- */
@@ -1828,7 +1829,7 @@ async function handleForm(form){
     if(v.preco===''||v.preco<=0)return fail('Informe um preço válido, maior que zero.',v);
     if(!Repo.get('categories',v.catId))return fail('Escolha uma categoria. Crie uma em Categorias, se necessário.',v);
     if(Repo.list('products').some(p=>p.id!==m.id&&norm(p.nome)===norm(nome)&&p.catId===v.catId))return fail('Já existe um produto com esse nome nesta categoria.',v);
-    const row={nome,catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0,addonIds:fd.getAll('addonIds'),choiceOptions:String(fd.get('choiceOptions')||'').split(',').map(x=>x.trim()).filter(Boolean)};
+    const row={nome,grupo:v.grupo.trim(),catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0,addonIds:fd.getAll('addonIds'),choiceOptions:String(fd.get('choiceOptions')||'').split(',').map(x=>x.trim()).filter(Boolean)};
     if(m.id){Repo.update('products',m.id,row);logAct('Produto editado',nome)}else{Repo.insert('products',row);logAct('Produto criado',nome)}
     toast('Produto salvo.','ok');return closeModal()}
   case 'itemOptions':{const pid=fd.get('pid'),p=Repo.get('products',pid);if(!p)return closeModal();const allowed=new Set((p.addonIds||[])),ids=fd.getAll('addonIds').filter(id=>allowed.has(id)&&(cfg().addons||[]).some(a=>a.id===id&&a.ativo!==false)),choice=String(fd.get('choice')||'');if((p.choiceOptions||[]).length&&!choice)return fail('Escolha uma opção.');ui.draft.items.push({productId:pid,qtd:1,obs:'',addons:ids,choice});ui.modal=null;return render()}
