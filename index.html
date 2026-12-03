@@ -1022,7 +1022,7 @@ function viewLogin(){
     ${logo()}
     <p>${signup?'Crie a conta administradora do AGRComanda':'Entre com seu e-mail e senha'}</p>
     ${signup?`<label class="f">Nome<input class="in" name="fullName" autocomplete="name" value="Administrador" required data-af></label>`:''}
-    <label class="f">E-mail<input class="in" id="lg-email" name="email" type="email" value="m4nozk33@gmail.com" autocomplete="username" autocapitalize="none" required ${signup?'data-af':''}></label>
+    <label class="f">${signup?'E-mail do administrador':'E-mail ou usuário do funcionário'}<input class="in" id="lg-email" name="email" type="${signup?'email':'text'}" value="${signup?'m4nozk33@gmail.com':''}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="${signup?'admin@exemplo.com':'Digite seu e-mail ou usuário'}" required ${signup?'data-af':'' }></label>
     <label class="f">Senha<input class="in" id="lg-pw" name="senha" type="password" autocomplete="${signup?'new-password':'current-password'}" minlength="${signup?8:1}" required ${signup?'':'data-af'}></label>
     ${ui.login.err?`<div class="err" role="alert">${esc(ui.login.err)}</div>`:''}
     <button class="btn primary big w" type="submit" ${ui.busy?'disabled':''}>${ic('lock')} ${ui.busy?'Aguarde...':(signup?'Criar conta administradora':'Entrar')}</button>
