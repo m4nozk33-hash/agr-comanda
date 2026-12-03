@@ -471,25 +471,76 @@ play:'<path d="M7 4l13 8-13 8z"/>'
 const ic=(n,s=20)=>`<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]||''}</svg>`;
 const logo=()=>`<div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 44a24 24 0 0148 0z"/><rect x="4" y="47" width="56" height="5" rx="2.5"/><circle cx="32" cy="14" r="4"/></svg><b>AGR<span>Comanda</span></b></div>`;
 
-/* ---------- Repo: cache em memória + adaptador de persistência ---------- */
-/* Interface do adaptador (Supabase implementará a mesma):
-   insert(col,row) · update(col,id,patch) · remove(col,id) · upsertSettings(patch) · subscribe(col,cb) */
-const DemoAdapter={name:'Demonstração (memória)',connected:false,realtime:false,
-  async insert(){},async update(){},async remove(){},async upsertSettings(){}};
-let adapter=DemoAdapter;
+/* ---------- Persistência Supabase ---------- */
+const DATA_TABLES={
+  tables:'agr_tables',orders:'agr_orders',products:'agr_products',categories:'agr_categories',
+  stock:'agr_stock_items',stockMoves:'agr_stock_moves',customers:'agr_customers',
+  sales:'agr_sales',payments:'agr_payments',cash:'agr_cash',printJobs:'agr_print_jobs',activity:'agr_activity'
+};
 const S={settings:{},cols:{}};
-let dirty=false;
+let dirty=false, realtimeChannel=null;
 const scheduleRender=()=>{if(dirty)return;dirty=true;requestAnimationFrame(()=>{if(dirty)render()})};
+const writeQueues={};
+function queueWrite(key,task){
+  const previous=writeQueues[key]||Promise.resolve();
+  const next=previous.catch(()=>{}).then(task);
+  writeQueues[key]=next;
+  next.catch(error=>{console.error('AGRComanda: falha ao salvar',key,error);toast('Não foi possível salvar no banco. Confira a conexão e tente novamente.','bad')});
+  return next;
+}
+const SupabaseAdapter={
+  name:'Supabase',connected:!!supabaseClient,realtime:true,
+  insert(col,row){
+    const table=DATA_TABLES[col];if(!table||!supabaseClient)return Promise.reject(new Error('Coleção sem conexão: '+col));
+    return queueWrite(table,async()=>{const {error}=await supabaseClient.from(table).upsert({id:String(row.id),data:row});if(error)throw error});
+  },
+  update(col,id,patch){
+    const table=DATA_TABLES[col];if(!table||!supabaseClient)return Promise.reject(new Error('Coleção sem conexão: '+col));
+    return queueWrite(table,async()=>{const current=Repo.get(col,id);if(!current)return;const {error}=await supabaseClient.from(table).upsert({id:String(id),data:current});if(error)throw error});
+  },
+  remove(col,id){
+    const table=DATA_TABLES[col];if(!table||!supabaseClient)return Promise.reject(new Error('Coleção sem conexão: '+col));
+    return queueWrite(table,async()=>{const {error}=await supabaseClient.from(table).delete().eq('id',String(id));if(error)throw error});
+  },
+  upsertSettings(){
+    if(!supabaseClient)return Promise.reject(new Error('Supabase indisponível'));
+    return queueWrite('agr_settings',async()=>{const {error}=await supabaseClient.from('agr_settings').upsert({id:'main',data:S.settings});if(error)throw error});
+  }
+};
+let adapter=SupabaseAdapter;
 const Repo={
   list(c){return S.cols[c]||(S.cols[c]=[])},
   get(c,id){return this.list(c).find(r=>r.id===id)},
-  insert(c,row){row.id=row.id||uid();this.list(c).push(row);adapter.insert(c,row);scheduleRender();return row},
-  update(c,id,patch){const r=this.get(c,id);if(!r)return null;Object.assign(r,patch);adapter.update(c,id,patch);scheduleRender();return r},
-  remove(c,id){const a=this.list(c),i=a.findIndex(r=>r.id===id);if(i>=0){a.splice(i,1);adapter.remove(c,id);scheduleRender()}},
+  insert(c,row){row.id=row.id||uid();this.list(c).push(row);if(DATA_TABLES[c])adapter.insert(c,row);scheduleRender();return row},
+  update(c,id,patch){const r=this.get(c,id);if(!r)return null;Object.assign(r,patch);if(DATA_TABLES[c])adapter.update(c,id,patch);scheduleRender();return r},
+  remove(c,id){const a=this.list(c),i=a.findIndex(r=>r.id===id);if(i>=0){a.splice(i,1);if(DATA_TABLES[c])adapter.remove(c,id);scheduleRender()}},
   settings(){return S.settings},
   setSettings(p){Object.assign(S.settings,p);adapter.upsertSettings(p);scheduleRender()},
   reset(){S.cols={};S.settings={}}
 };
+async function loadOperationalData(){
+  if(!supabaseClient)throw new Error('Supabase indisponível.');
+  for(const [collection,table] of Object.entries(DATA_TABLES)){
+    const {data,error}=await supabaseClient.from(table).select('id,data');
+    if(error)throw error;
+    S.cols[collection]=(data||[]).map(row=>row.data).filter(Boolean);
+  }
+  const {data:settings,error:settingsError}=await supabaseClient.from('agr_settings').select('data').eq('id','main').maybeSingle();
+  if(settingsError)throw settingsError;
+  S.settings=settings?.data||{};
+  if(realtimeChannel){await supabaseClient.removeChannel(realtimeChannel);realtimeChannel=null}
+  realtimeChannel=supabaseClient.channel('agr-operational-data');
+  for(const [collection,table] of Object.entries(DATA_TABLES)){
+    realtimeChannel.on('postgres_changes',{event:'*',schema:'public',table},payload=>{
+      const list=Repo.list(collection),record=payload.new?.data,recordId=String(payload.new?.id??payload.old?.id??'');
+      const idx=list.findIndex(item=>String(item.id)===recordId);
+      if(payload.eventType==='DELETE'){if(idx>=0)list.splice(idx,1)}
+      else if(record){if(idx>=0)list[idx]=record;else list.push(record)}
+      scheduleRender();
+    });
+  }
+  await realtimeChannel.subscribe();
+}
 
 /* ---------- senhas (demonstração; em produção: Supabase Auth) ---------- */
 async function hashPw(login,pw){
@@ -518,83 +569,14 @@ const FK_DEFAULT={F1:'mesas',F2:'pedidos',F3:'novaMesa',F4:'produtos',F5:'descon
 /* ---------- semente de demonstração ---------- */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 async function seedDemo(){
-  const now=Date.now();Repo.reset();
-  S.settings={estab:{nome:'Bar do AGR',doc:'',tel:'',end:'',rodape:'Obrigado pela preferência!'},paper:'80',auto:true,printer:'',svc:'http://localhost:9100',
-    fkeys:{...FK_DEFAULT},printKey:'Ctrl+P',stockAuto:true,blockNoStock:false};
-  // Usuários agora vêm exclusivamente do Supabase Auth e da tabela profiles.
-  [['espetos','Espetos'],['bebidas','Bebidas'],['cervejas','Cervejas'],['drinks','Drinks'],['porcoes','Porções'],['outros','Outros']]
-    .forEach(([id,nome])=>Repo.list('categories').push({id,nome}));
-  const ST=[['s-carne','Espeto de carne (un)','un',80,20],['s-frango','Espeto de frango (un)','un',90,20],['s-queijo','Espeto de queijo (un)','un',18,20],['s-linguica','Espeto de linguiça (un)','un',50,20],
-    ['s-ln','Cerveja Long Neck','un',96,24],['s-600','Cerveja 600 ml','un',48,12],['s-refri','Refrigerante lata','un',60,24],['s-agua','Água mineral','un',80,24],
-    ['s-batata','Batata congelada (porções)','un',30,8],['s-gelo','Gelo (saco)','un',4,5],['s-energ','Energético lata','un',0,6]];
-  ST.forEach(([id,nome,un,qtd,min])=>Repo.list('stock').push({id,nome,un,qtd,min,demo:true}));
-  const P=[['carne','Espeto de Carne','espetos',4500,'Picanha no espeto, acompanha farofa e vinagrete','s-carne',1],
-   ['frango','Espeto de Frango','espetos',1800,'Coxa desossada temperada','s-frango',1],
-   ['queijo','Espeto de Queijo Coalho','espetos',1600,'Com melaço de cana','s-queijo',1],
-   ['linguica','Espeto de Linguiça','espetos',1700,'Linguiça artesanal','s-linguica',1],
-   ['coracao','Espeto de Coração','espetos',1600,'Coração de frango','',0],
-   ['refri','Refrigerante Lata','bebidas',700,'350 ml','s-refri',1],['agua','Água Mineral','bebidas',500,'Com ou sem gás','s-agua',1],
-   ['suco','Suco Natural','bebidas',1100,'Laranja, limão ou maracujá','',0],['energ','Energético','bebidas',1400,'Lata 250 ml','s-energ',1],
-   ['ln','Cerveja Long Neck','cervejas',900,'355 ml bem gelada','s-ln',1],['c600','Cerveja 600 ml','cervejas',1800,'Garrafa','s-600',1],
-   ['chopp','Chopp 300 ml','cervejas',1000,'Tirado na pressão','',0],['lnzero','Cerveja Zero Long Neck','cervejas',900,'Sem álcool','',0],
-   ['caipi','Caipirinha','drinks',2200,'Limão, cachaça e açúcar','',0],['gin','Gin Tônica','drinks',2800,'Gin, tônica e especiarias','',0],
-   ['mule','Moscow Mule','drinks',3000,'Vodca, gengibre e limão','',0],['batida','Batida de Maracujá','drinks',2400,'Cremosa','',0],
-   ['batata','Porção de Batata','porcoes',3200,'Batata frita crocante','s-batata',1],['mand','Porção de Mandioca','porcoes',3000,'Mandioca frita','',0],
-   ['isca','Isca de Frango','porcoes',4200,'Acompanha molho especial','',0],['calab','Calabresa Acebolada','porcoes',3800,'Com pão','',0],
-   ['gelo','Gelo (saco)','outros',1000,'Saco 2 kg','s-gelo',1],['farofa','Farofa Extra','outros',800,'Porção individual','',0],['vina','Vinagrete Extra','outros',800,'Porção individual','',0]];
-  P.forEach(([id,nome,catId,preco,desc,stockItemId,baixa])=>Repo.list('products').push({id:'p-'+id,nome,catId,preco,desc,img:'',ativo:true,stockItemId,baixa,demo:true}));
-  for(let n=1;n<=10;n++)Repo.list('tables').push({id:'t'+n,num:n,openedAt:null,userId:null,customerId:null,discount:null,billPrinted:false});
-  const C=[['Carlos Eduardo Lima','(44) 99100-0001'],['Fernanda Souza','(44) 99100-0002'],['Rafael Martins','(44) 99100-0003'],['Juliana Alves','(44) 99100-0004'],['Marcos Vinícius Rocha','(44) 99100-0005'],['Patrícia Gomes','(44) 99100-0006']];
-  C.forEach(([nome,tel],i)=>Repo.list('customers').push({id:'c'+(i+1),nome,tel,cpf:'',nasc:'',end:'',obs:i===0?'Prefere mesa ao ar livre.':'',criadoEm:now-(60-i*7)*864e5,demo:true}));
-  /* sessão de caixa aberta (demonstração) */
-  const cxId='cx-open';
-  Repo.list('cash').push({id:cxId,openedAt:now-3*3600e3,openedBy:'u-lucas',openedByName:'Lucas',initial:20000,entries:[{id:uid(),type:'retirada',amount:5000,desc:'Compra de gelo (demo)',at:now-2*3600e3,userName:'Lucas'}],closedAt:null,demo:true});
-  /* vendas históricas fictícias */
-  const rnd=mulberry32(20261202),PR=Repo.list('products'),mets=['credito','debito','pix','dinheiro'];
-  const mkSale=(dayStart,tMin,tMax,sess)=>{
-    const itemsN=2+Math.floor(rnd()*4),pool=[...PR].sort(()=>rnd()-.5).slice(0,itemsN);
-    const items=pool.map(p=>({productId:p.id,nome:p.nome,preco:p.preco,qtd:1+Math.floor(rnd()*3),obs:''}));
-    const sub=items.reduce((s,i)=>s+i.preco*i.qtd,0),dsc=rnd()<.12?Math.round(sub*.1):0,total=sub-dsc;
-    const closedAt=Math.round(tMin+rnd()*(tMax-tMin)),id=uid(),u=['u-lucas','u-maria','u-joao'][Math.floor(rnd()*3)];
-    const cus=rnd()<.3?'c'+(1+Math.floor(rnd()*6)):null;
-    const parts=rnd()<.6?1:2,split=[];
-    if(parts===1)split.push([mets[Math.floor(rnd()*4)],total]);
-    else{const a=Math.round(total*(.3+rnd()*.4)/10)*10;split.push([mets[Math.floor(rnd()*4)],a],[mets[Math.floor(rnd()*4)],total-a])}
-    split.forEach(([m,a])=>Repo.list('payments').push({id:uid(),tableId:null,tableNum:null,saleId:id,method:m,amount:a,received:a,troco:0,at:closedAt,userId:u,sessionId:sess,demo:true}));
-    Repo.list('sales').push({id,tableNum:1+Math.floor(rnd()*10),openedAt:closedAt-(40+rnd()*90)*60000,closedAt,userId:u,userName:{'u-lucas':'Lucas','u-maria':'Maria','u-joao':'João'}[u],customerId:cus,customerName:cus?Repo.get('customers',cus).nome:'',items,subtotal:sub,discount:dsc,total,demo:true});
+  Repo.reset();
+  S.settings={
+    estab:{nome:'AGRComanda',doc:'',tel:'',end:'',rodape:'Obrigado pela preferência!'},
+    paper:'80',auto:false,printer:'',svc:'http://localhost:9100',
+    fkeys:{...FK_DEFAULT},printKey:'Ctrl+P',stockAuto:true,blockNoStock:false
   };
-  for(let d=40;d>=0;d--){
-    const ds=startOfDay(now-d*864e5),wd=new Date(ds).getDay(),n=d===0?4:6+Math.floor(rnd()*8)+((wd===5||wd===6)?6:0);
-    const tMin=d===0?ds+60000:ds+17*3600e3,tMax=d===0?Math.max(ds+120000,now-60000):ds+23.9*3600e3;
-    for(let i=0;i<n;i++)mkSale(ds,tMin,tMax,d===0?cxId:'cx-old-'+d);
-  }
-  /* fechamentos de caixa anteriores */
-  [1,2,3].forEach((d,k)=>{
-    const sid='cx-old-'+d,ds=startOfDay(now-d*864e5),pays=Repo.list('payments').filter(p=>p.sessionId===sid),bm={credito:0,debito:0,pix:0,dinheiro:0};
-    pays.forEach(p=>bm[p.method]+=p.amount);
-    const entradas=0,retiradas=3000+k*1500,expected=15000+bm.dinheiro+entradas-retiradas,diff=[0,-200,150][k];
-    Repo.list('cash').push({id:sid,openedAt:ds+16.5*3600e3,openedBy:'u-lucas',openedByName:'Lucas',initial:15000,entries:[{id:uid(),type:'retirada',amount:retiradas,desc:'Retirada para fornecedor (demo)',at:ds+20*3600e3,userName:'Lucas'}],
-      closedAt:ds+23.95*3600e3,closedBy:'u-lucas',closedByName:'Lucas',counted:expected+diff,expected,diff,byMethod:bm,entradas,retiradas,salesCount:Repo.list('sales').filter(s=>dayKey(s.closedAt)===dayKey(ds)).length,demo:true});
-  });
-  /* mesas abertas (como na referência visual) */
-  const open=(num,min,uId,lines,pay)=>{
-    const t=Repo.get('tables','t'+num),user=Repo.get('users',uId),at=now-min*60000;
-    // Os usuários fictícios foram removidos; não criar mesas abertas de demonstração sem usuário.
-    if(!t||!user)return;
-    Object.assign(t,{openedAt:at,userId:uId});
-    Repo.list('orders').push({id:uid(),batchId:uid(),tableId:t.id,tableNum:num,userId:uId,userName:user.nome,at:at+60000,
-      items:lines.map(([pid,q,o])=>{const p=Repo.get('products','p-'+pid);return{id:uid(),productId:p.id,nome:p.nome,preco:p.preco,qtd:q,obs:o||''}}),printJobId:null,saleId:null,demo:true});
-    if(pay)Repo.list('payments').push({id:uid(),tableId:t.id,tableNum:num,saleId:null,method:pay[0],amount:pay[1],received:pay[1],troco:0,at:now-5*60000,userId:'u-joao',sessionId:cxId,demo:true});
-  };
-  open(2,47,'u-maria',[['carne',1],['ln',2],['batata',1]]);
-  open(4,72,'u-lucas',[['chopp',3],['isca',1,'Sem pimenta']]);
-  open(6,23,'u-maria',[['caipi',2,'Pouco açúcar'],['mand',1]]);
-  open(10,125,'u-joao',[['c600',3],['calab',1],['gelo',1]],['pix',5000]);
-  Repo.list('activity').push({id:uid(),at:now,userId:null,userName:'Sistema',action:'Demonstração',detail:'Dados de demonstração carregados.'});
 }
-/* =========================================================
-   Estado de interface + serviços (regras de negócio)
-   ========================================================= */
+/* Estado de interface + serviços (regras de negócio) */
 const _now=new Date();
 const ui={userId:null,view:'mesas',sel:null,panelOpen:false,modal:null,cfgTab:'estab',draft:null,pay:null,disc:null,
   fm:_now.getMonth(),fy:_now.getFullYear(),pf:'aberto',cq:'',pq:'',pcat:'all',sq:'',busy:false,fkDraft:null,repSess:'',
@@ -928,6 +910,8 @@ async function activateAuthUser(authUser){
   const list=Repo.list('users'),idx=list.findIndex(x=>x.id===user.id);
   if(idx>=0)list.splice(idx,1);
   list.push(user);ui.userId=user.id;ui.login.err='';
+  try{await loadOperationalData()}
+  catch(loadError){ui.userId=null;Repo.list('users').length=0;throw new Error('Não foi possível carregar mesas, pedidos e estoque: '+(loadError.message||'erro de conexão'))}
   if(staffSimple()){ui.view='staffHome';ui.sel=null;ui.staffNum='';ui.staffErr='';ui.staffFrom='home'}
   else{ui.view=can('verMesas')?'mesas':(NAV.find(n=>can(n[3]))||['mesas'])[0];ui.sel=Repo.get('tables','t2')?'t2':null;ui.panelOpen=false}
   render();
