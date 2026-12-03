@@ -929,7 +929,7 @@ async function doLogin(email,password){
     ui.userId=null;Repo.list('users').length=0;
     L.err=error.message||'Não foi possível entrar. Confira e-mail e senha.';render()
   }
-  finally{ui.busy=false}
+  finally{ui.busy=false;render()}
 }
 async function doSignup(email,password,fullName){
   const L=ui.login,emailClean=String(email||'').trim().toLowerCase();
