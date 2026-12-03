@@ -1364,10 +1364,18 @@ function viewEmployees(){
   return vhead('users','Funcionários','Cadastro, permissões e acesso da equipe')+cfgFunc();
 }
 function viewConfig(){
-  const tabs=[['estab','Estabelecimento'],['func','Funcionários'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
-  const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
+  const tabs=[['estab','Estabelecimento'],['func','Funcionários'],['imp','Impressora'],['atalhos','Atalhos'],['cats','Categorias'],['adicionais','Adicionais'],['estq','Estoque'],['log','Atividades'],['integ','Integrações']];
+  const body={estab:cfgEstab,func:cfgFunc,imp:cfgImp,atalhos:cfgKeys,cats:()=>`<div class="card" style="max-width:640px">${catManager()}</div>`,adicionais:cfgAddons,estq:cfgEstq,log:cfgLog,integ:cfgInteg}[ui.cfgTab]();
   return vhead('gear','Configurações','Área administrativa do estabelecimento')
    +`<div class="tabs" role="tablist">${tabs.map(t=>`<button class="tab ${ui.cfgTab===t[0]?'on':''}" role="tab" data-act="cfgTab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div>${body}`;
+}
+function cfgAddons(){
+ const list=Array.isArray(cfg().addons)?cfg().addons:[];
+ return `<div class="tools"><div><h3 style="margin:0">Catálogo de adicionais</h3><small class="muted">Cadastre opções extras e seus preços.</small></div><button class="btn primary" data-act="newAddon">${ic('plus')} Novo adicional</button></div><div class="pgrid">${list.length?list.map(a=>`<article class="prod ${a.ativo===false?'off':''}"><div class="prodtop"><div><b>${esc(a.nome)}</b><small>${a.ativo===false?'Inativo':'Ativo'}</small></div></div><div class="price">${brl(Number(a.preco)||0)}</div><div class="acts"><button class="btn sm" data-act="editAddon" data-id="${a.id}">Editar</button><button class="btn sm" data-act="toggleAddon" data-id="${a.id}">${a.ativo===false?'Ativar':'Desativar'}</button><button class="btn sm danger" data-act="delAddon" data-id="${a.id}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum adicional cadastrado.</div>'}</div>`;
+}
+function mAddon(m){
+ const v=m.vals||{};
+ return modalShell(m.id?'Editar adicional':'Novo adicional',`<form class="form" data-form="addon"><label class="f">Nome do adicional<input class="in" name="nome" value="${esc(v.nome||'')}" maxlength="50" required data-af></label><label class="f">Preço (R$)<input class="in" name="preco" inputmode="decimal" value="${v.preco!==undefined?money2(v.preco):''}" placeholder="0,00" required></label><label class="switch"><input type="checkbox" name="ativo" ${v.ativo!==false?'checked':''}> Adicional ativo</label>${m.err?`<div class="err">${esc(m.err)}</div>`:''}${fbtns('Salvar adicional')}</form>`);
 }
 function cfgEstab(){
   const e=cfg().estab;
@@ -1447,7 +1455,7 @@ const fbtns=(ok,extra='')=>`<div class="mf" style="padding:0;border:0"><button c
 function modalHtml(){
   const m=ui.modal;if(!m)return '';
   const M={confirm:mConfirm,composer:mComposer,addTable:mAddTable,discount:mDiscount,pay:mPay,custPick:mCustPick,ticket:mTicket,report:mReport,product:mProduct,cats:()=>modalShell('Categorias',catManager()),
-    stock:mStock,stockMove:mStockMove,customer:mCustomer,custView:mCustView,user:mUser,cashOpen:mCashOpen,cashMove:mCashMove,cashClose:mCashClose}[m.type];
+    stock:mStock,stockMove:mStockMove,addon:mAddon,customer:mCustomer,custView:mCustView,user:mUser,cashOpen:mCashOpen,cashMove:mCashMove,cashClose:mCashClose}[m.type];
   return M?M(m):'';
 }
 function mConfirm(m){
@@ -1755,6 +1763,10 @@ function handleAct(act,el){
     Repo.update('categories',d.id,{nome});logAct('Categoria renomeada',nome);return toast('Categoria salva.','ok')}
   case 'catDel':{const c=Repo.get('categories',d.id);if(Repo.list('products').some(p=>p.catId===c.id))return toast('Mova ou exclua os produtos desta categoria antes.','bad');
     return openModal({type:'confirm',title:'Excluir categoria',msg:`Excluir a categoria ${c.nome}?`,ok:'Excluir',danger:true,fn:()=>{Repo.remove('categories',c.id);logAct('Categoria excluída',c.nome)}})}
+  case 'newAddon':return openModal({type:'addon',id:null,vals:{nome:'',preco:'',ativo:true}});
+  case 'editAddon':{const a=(cfg().addons||[]).find(x=>x.id===d.id);if(a)return openModal({type:'addon',id:a.id,vals:{...a}});return}
+  case 'toggleAddon':{const list=[...(cfg().addons||[])],a=list.find(x=>x.id===d.id);if(a){a.ativo=a.ativo===false;Repo.setSettings({addons:list});logAct(a.ativo?'Adicional ativado':'Adicional desativado',a.nome);return render()}return}
+  case 'delAddon':{const a=(cfg().addons||[]).find(x=>x.id===d.id);if(!a)return;return openModal({type:'confirm',title:'Excluir adicional',msg:`Excluir ${a.nome} do catálogo?`,ok:'Excluir',danger:true,fn:()=>{Repo.setSettings({addons:(cfg().addons||[]).filter(x=>x.id!==a.id)});logAct('Adicional excluído',a.nome);toast('Adicional excluído.','ok')}})}
   /* estoque */
   case 'newStock':return openModal({type:'stock',id:null,vals:{nome:'',un:'un',qtd:0,min:0}});
   case 'editStock':{const s=Repo.get('stock',d.id);return openModal({type:'stock',id:s.id,vals:{nome:s.nome,un:s.un,qtd:s.qtd,min:s.min}})}
@@ -1807,6 +1819,12 @@ async function handleForm(form){
     const row={nome,catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0};
     if(m.id){Repo.update('products',m.id,row);logAct('Produto editado',nome)}else{Repo.insert('products',row);logAct('Produto criado',nome)}
     toast('Produto salvo.','ok');return closeModal()}
+  case 'addon':{
+    const nome=(fd.get('nome')||'').trim(),preco=Number(String(fd.get('preco')||'').replace(',','.')),ativo=fd.get('ativo')==='on';
+    if(nome.length<2)return fail('Informe o nome do adicional.');if(!Number.isFinite(preco)||preco<0)return fail('Informe um preço válido.');
+    const list=[...(cfg().addons||[])];if(list.some(a=>a.id!==m.id&&norm(a.nome)===norm(nome)))return fail('Já existe um adicional com esse nome.');
+    if(m.id){const i=list.findIndex(a=>a.id===m.id);if(i>=0)list[i]={...list[i],nome,preco,ativo};}else list.push({id:uid(),nome,preco,ativo});
+    Repo.setSettings({addons:list});logAct(m.id?'Adicional editado':'Adicional cadastrado',nome);toast('Adicional salvo.','ok');return closeModal()}
   case 'stock':{
     const v={nome:(fd.get('nome')||'').trim(),un:(fd.get('un')||'').trim(),qtd:m.id?0:fd.get('qtd'),min:fd.get('min')};
     const mn=intIn(v.min),q=m.id?0:intIn(v.qtd);
