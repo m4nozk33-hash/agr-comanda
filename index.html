@@ -926,7 +926,11 @@ async function doLogin(email,password){
     if(error)throw error;
     await activateAuthUser(data.user);
     logAct('Login','Acesso de '+(data.user.email||'usuário'));
-  }catch(error){L.err=error.message||'Não foi possível entrar. Confira e-mail e senha.';render()}
+  }catch(error){
+    try{await supabaseClient.auth.signOut()}catch(_){}
+    ui.userId=null;Repo.list('users').length=0;
+    L.err=error.message||'Não foi possível entrar. Confira e-mail e senha.';render()
+  }
   finally{ui.busy=false}
 }
 async function doSignup(email,password,fullName){
@@ -940,7 +944,11 @@ async function doSignup(email,password,fullName){
     if(error)throw error;
     if(data.session&&data.user){await activateAuthUser(data.user);toast('Conta administradora criada.','ok')}
     else{L.mode='login';L.err='Cadastro iniciado. Confira a caixa de entrada do e-mail para confirmar a conta e depois entre.';render()}
-  }catch(error){L.err=error.message||'Não foi possível criar a conta.';render()}
+  }catch(error){
+    try{await supabaseClient.auth.signOut()}catch(_){}
+    ui.userId=null;Repo.list('users').length=0;
+    L.err=error.message||'Não foi possível criar a conta.';render()
+  }
   finally{ui.busy=false}
 }
 async function restoreAuthSession(){
