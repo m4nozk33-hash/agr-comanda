@@ -719,11 +719,11 @@ function openComposer(tableId){
 function dChange(pid,delta){
   const d=ui.draft;if(!d)return;
   let l=d.items.find(i=>i.productId===pid);
-  if(!l){if(delta>0)d.items.push({productId:pid,qtd:delta,obs:''})}
-  else{l.qtd+=delta;if(l.qtd<=0)d.items=d.items.filter(i=>i!==l);else if(l.qtd>99)l.qtd=99}
+  if(!l&&delta>0){const p=Repo.get('products',pid),active=(cfg().addons||[]).filter(a=>a.ativo!==false&&(p.addonIds||[]).includes(a.id));if(p&&((p.choiceOptions||[]).length||active.length))return openModal({type:'itemOptions',pid});d.items.push({productId:pid,qtd:delta,obs:'',addons:[],choice:''})}
+  else if(l){l.qtd+=delta;if(l.qtd<=0)d.items=d.items.filter(i=>i!==l);else if(l.qtd>99)l.qtd=99}
   render();
 }
-function draftTotal(){return ui.draft?ui.draft.items.reduce((s,l)=>{const p=Repo.get('products',l.productId);return s+(p?p.preco*l.qtd:0)},0):0}
+function draftTotal(){return ui.draft?ui.draft.items.reduce((s,l)=>{const p=Repo.get('products',l.productId),adds=(l.addons||[]).reduce((n,id)=>n+Number(((cfg().addons||[]).find(a=>a.id===id)||{}).preco||0),0);return s+(p?(p.preco+adds)*l.qtd:0)},0):0}
 function sendOrder(){
   const d=ui.draft;if(!d||d.sent||ui.busy)return;
   if(Repo.list('orders').some(o=>o.batchId===d.batchId)){closeModal();return toast('Este pedido já foi enviado.','warn')}
@@ -733,7 +733,7 @@ function sendOrder(){
     const p=Repo.get('products',l.productId);
     if(!p||!p.ativo)return toast('Há um produto indisponível no pedido. Remova-o e tente de novo.','bad');
     if(!(l.qtd>=1))return toast('Quantidade inválida.','bad');
-    lines.push({id:uid(),productId:p.id,nome:p.nome,preco:p.preco,qtd:l.qtd,obs:(l.obs||'').trim().slice(0,80)});
+    const picked=(l.addons||[]).map(id=>(cfg().addons||[]).find(a=>a.id===id)).filter(Boolean),choice=l.choice||'',unit=p.preco+picked.reduce((n,a)=>n+Number(a.preco||0),0),label=p.nome+(choice?' · '+choice:'')+(picked.length?' · '+picked.map(a=>a.nome).join(', '):'');lines.push({id:uid(),productId:p.id,nome:label,preco:unit,basePrice:p.preco,qtd:l.qtd,choice,addons:picked.map(a=>({id:a.id,nome:a.nome,preco:a.preco})),obs:(l.obs||'').trim().slice(0,80)});
   }
   if(!lines.length)return toast('Adicione ao menos um item.','warn');
   const need=stockNeed(lines);
@@ -1373,6 +1373,10 @@ function cfgAddons(){
  const list=Array.isArray(cfg().addons)?cfg().addons:[];
  return `<div class="tools"><div><h3 style="margin:0">Catálogo de adicionais</h3><small class="muted">Cadastre opções extras e seus preços.</small></div><button class="btn primary" data-act="newAddon">${ic('plus')} Novo adicional</button></div><div class="pgrid">${list.length?list.map(a=>`<article class="prod ${a.ativo===false?'off':''}"><div class="prodtop"><div><b>${esc(a.nome)}</b><small>${a.ativo===false?'Inativo':'Ativo'}</small></div></div><div class="price">${brl(Number(a.preco)||0)}</div><div class="acts"><button class="btn sm" data-act="editAddon" data-id="${a.id}">Editar</button><button class="btn sm" data-act="toggleAddon" data-id="${a.id}">${a.ativo===false?'Ativar':'Desativar'}</button><button class="btn sm danger" data-act="delAddon" data-id="${a.id}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum adicional cadastrado.</div>'}</div>`;
 }
+function mItemOptions(m){
+ const p=Repo.get('products',m.pid),catalog=(cfg().addons||[]).filter(a=>a.ativo!==false&&(p.addonIds||[]).includes(a.id)),choices=p.choiceOptions||[];
+ return modalShell('Personalizar '+esc(p.nome),`<form class="form" data-form="itemOptions"><input type="hidden" name="pid" value="${p.id}">${choices.length?`<b>Escolha uma opção</b>${choices.map((x,i)=>`<label class="switch"><input type="radio" name="choice" value="${esc(x)}" ${i===0?'checked':''}> ${esc(x)}</label>`).join('')}`:''}${catalog.length?`<div style="margin-top:12px"><b>Adicionais</b>${catalog.map(a=>`<label class="switch"><input type="checkbox" name="addonIds" value="${a.id}"> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join('')}</div>`:''}${m.err?`<div class="err">${esc(m.err)}</div>`:''}<div class="mf"><button type="button" class="btn" data-act="closeModal">Cancelar</button><button class="btn primary" type="submit">Adicionar ao pedido</button></div></form>`);
+}
 function mAddon(m){
  const v=m.vals||{};
  return modalShell(m.id?'Editar adicional':'Novo adicional',`<form class="form" data-form="addon"><label class="f">Nome do adicional<input class="in" name="nome" value="${esc(v.nome||'')}" maxlength="50" required data-af></label><label class="f">Preço (R$)<input class="in" name="preco" inputmode="decimal" value="${v.preco!==undefined?money2(v.preco):''}" placeholder="0,00" required></label><label class="switch"><input type="checkbox" name="ativo" ${v.ativo!==false?'checked':''}> Adicional ativo</label>${m.err?`<div class="err">${esc(m.err)}</div>`:''}${fbtns('Salvar adicional')}</form>`);
@@ -1455,7 +1459,7 @@ const fbtns=(ok,extra='')=>`<div class="mf" style="padding:0;border:0"><button c
 function modalHtml(){
   const m=ui.modal;if(!m)return '';
   const M={confirm:mConfirm,composer:mComposer,addTable:mAddTable,discount:mDiscount,pay:mPay,custPick:mCustPick,ticket:mTicket,report:mReport,product:mProduct,cats:()=>modalShell('Categorias',catManager()),
-    stock:mStock,stockMove:mStockMove,addon:mAddon,customer:mCustomer,custView:mCustView,user:mUser,cashOpen:mCashOpen,cashMove:mCashMove,cashClose:mCashClose}[m.type];
+    stock:mStock,stockMove:mStockMove,addon:mAddon,itemOptions:mItemOptions,customer:mCustomer,custView:mCustView,user:mUser,cashOpen:mCashOpen,cashMove:mCashMove,cashClose:mCashClose}[m.type];
   return M?M(m):'';
 }
 function mConfirm(m){
@@ -1536,12 +1540,14 @@ function mReport(m){
    `<button class="btn" data-act="copyRep" data-f="txt">${ic('copy',18)} Copiar texto</button><button class="btn" data-act="copyRep" data-f="csv">${ic('copy',18)} Copiar CSV</button><button class="btn primary" data-act="closeModal">Fechar</button>`);
 }
 function mProduct(m){
-  const v=m.vals,cats=Repo.list('categories'),st=[...Repo.list('stock')].sort((a,b)=>a.nome.localeCompare(b.nome));
+  const v=m.vals,cats=Repo.list('categories'),st=[...Repo.list('stock')].sort((a,b)=>a.nome.localeCompare(b.nome)),addons=(cfg().addons||[]).filter(a=>a.ativo!==false);
   return modalShell(m.id?'Editar produto':'Novo produto',`<form class="form" data-form="product">
    <label class="f">Nome<input class="in" name="nome" value="${esc(v.nome)}" required maxlength="50" data-af></label>
    <div class="grid2"><label class="f">Categoria<select class="in" name="catId" required>${cats.map(c=>`<option value="${c.id}" ${v.catId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
    <label class="f">Preço (R$)<input class="in" name="preco" inputmode="decimal" value="${v.preco!==''?money2(v.preco):''}" placeholder="0,00" required></label></div>
    <label class="f">Descrição<textarea class="in" name="desc" maxlength="120">${esc(v.desc)}</textarea></label>
+   <div class="card" style="padding:12px"><b>Opções de escolha (opcional)</b><small class="muted">Ex.: Vodka, Saquê, Cachaça. Separe por vírgulas.</small><input class="in" name="choiceOptions" value="${esc(v.choiceOptions||'')}" placeholder="Vodka, Saquê, Cachaça"></div>
+   <div class="card" style="padding:12px"><b>Adicionais disponíveis neste produto</b><small class="muted">Marque somente os adicionais que o funcionário poderá escolher.</small>${addons.length?addons.map(a=>`<label class="switch"><input type="checkbox" name="addonIds" value="${a.id}" ${(v.addonIds||[]).includes(a.id)?'checked':''}> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join(''):'<small class="muted">Cadastre adicionais na aba Configurações → Adicionais.</small>'}</div>
    <div style="display:flex;gap:14px;align-items:center">${prodImg({img:m.img,nome:v.nome||'?'})}<label class="f" style="flex:1">Imagem (opcional)<input class="in" type="file" accept="image/*" data-ch="prodImg" id="pimgf"></label>${m.img?`<button class="btn sm" type="button" data-act="prodImgClear">Remover</button>`:''}</div>
    <div class="grid2"><label class="f">Item de estoque ligado<select class="in" name="stockItemId"><option value="">— Nenhum —</option>${st.map(s=>`<option value="${s.id}" ${v.stockItemId===s.id?'selected':''}>${esc(s.nome)}</option>`).join('')}</select></label>
    <label class="f">Baixa por unidade vendida<input class="in" name="baixa" type="number" min="0" max="999" value="${v.baixa||0}"></label></div>
@@ -1752,8 +1758,8 @@ function handleAct(act,el){
   case 'delCustomer':{const c=Repo.get('customers',d.id);return openModal({type:'confirm',title:'Excluir cliente',msg:`Excluir ${c.nome}? O histórico de vendas é mantido sem o vínculo.`,ok:'Excluir',danger:true,fn:()=>{Repo.list('tables').forEach(t=>{if(t.customerId===c.id)Repo.update('tables',t.id,{customerId:null})});Repo.remove('customers',c.id);logAct('Cliente excluído',c.nome);toast('Cliente excluído.','ok')}})}
   /* produtos */
   case 'pcat':ui.pcat=d.v;return render();
-  case 'newProduct':return openModal({type:'product',id:null,img:'',vals:{nome:'',catId:firstCat(),preco:'',desc:'',stockItemId:'',baixa:0,ativo:true}});
-  case 'editProduct':{const p=Repo.get('products',d.id);return openModal({type:'product',id:p.id,img:p.img,vals:{nome:p.nome,catId:p.catId,preco:p.preco,desc:p.desc,stockItemId:p.stockItemId,baixa:p.baixa,ativo:p.ativo}})}
+  case 'newProduct':return openModal({type:'product',id:null,img:'',vals:{nome:'',catId:firstCat(),preco:'',desc:'',stockItemId:'',baixa:0,ativo:true,addonIds:[],choiceOptions:''}});
+  case 'editProduct':{const p=Repo.get('products',d.id);return openModal({type:'product',id:p.id,img:p.img,vals:{nome:p.nome,catId:p.catId,preco:p.preco,desc:p.desc,stockItemId:p.stockItemId,baixa:p.baixa,ativo:p.ativo,addonIds:p.addonIds||[],choiceOptions:(p.choiceOptions||[]).join(', ')}})}
   case 'toggleProduct':{const p=Repo.get('products',d.id);Repo.update('products',p.id,{ativo:!p.ativo});logAct(p.ativo?'Produto desativado':'Produto ativado',p.nome);return}
   case 'delProduct':{const p=Repo.get('products',d.id);return openModal({type:'confirm',title:'Excluir produto',msg:`Excluir ${p.nome}? Pedidos já feitos não são alterados.`,ok:'Excluir',danger:true,fn:()=>{Repo.remove('products',p.id);logAct('Produto excluído',p.nome);toast('Produto excluído.','ok')}})}
   case 'prodImgClear':{m.img='';const f=el.closest('form');if(f)m.vals=snapProduct(new FormData(f));return render()}
@@ -1816,11 +1822,10 @@ async function handleForm(form){
     if(v.preco===''||v.preco<=0)return fail('Informe um preço válido, maior que zero.',v);
     if(!Repo.get('categories',v.catId))return fail('Escolha uma categoria. Crie uma em Categorias, se necessário.',v);
     if(Repo.list('products').some(p=>p.id!==m.id&&norm(p.nome)===norm(nome)&&p.catId===v.catId))return fail('Já existe um produto com esse nome nesta categoria.',v);
-    const row={nome,catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0};
+    const row={nome,catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0,addonIds:fd.getAll('addonIds'),choiceOptions:String(fd.get('choiceOptions')||'').split(',').map(x=>x.trim()).filter(Boolean)};
     if(m.id){Repo.update('products',m.id,row);logAct('Produto editado',nome)}else{Repo.insert('products',row);logAct('Produto criado',nome)}
     toast('Produto salvo.','ok');return closeModal()}
-  case 'addon':{
-    const nome=(fd.get('nome')||'').trim(),preco=Number(String(fd.get('preco')||'').replace(',','.')),ativo=fd.get('ativo')==='on';
+  case 'itemOptions':{const pid=fd.get('pid'),p=Repo.get('products',pid);if(!p)return closeModal();const allowed=new Set((p.addonIds||[])),ids=fd.getAll('addonIds').filter(id=>allowed.has(id)&&(cfg().addons||[]).some(a=>a.id===id&&a.ativo!==false)),choice=String(fd.get('choice')||'');if((p.choiceOptions||[]).length&&!choice)return fail('Escolha uma opção.');ui.draft.items.push({productId:pid,qtd:1,obs:'',addons:ids,choice});return closeModal()}\n  case 'addon':{\n    const nome=(fd.get('nome')||'').trim(),preco=Number(String(fd.get('preco')||'').replace(',','.')),ativo=fd.get('ativo')==='on';
     if(nome.length<2)return fail('Informe o nome do adicional.');if(!Number.isFinite(preco)||preco<0)return fail('Informe um preço válido.');
     const list=[...(cfg().addons||[])];if(list.some(a=>a.id!==m.id&&norm(a.nome)===norm(nome)))return fail('Já existe um adicional com esse nome.');
     if(m.id){const i=list.findIndex(a=>a.id===m.id);if(i>=0)list[i]={...list[i],nome,preco,ativo};}else list.push({id:uid(),nome,preco,ativo});
