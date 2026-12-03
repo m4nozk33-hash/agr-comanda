@@ -586,7 +586,7 @@ const can=p=>{const u=me();return !!(u&&u.ativo&&(u.role==='admin'||u.cargo==='A
    cargos sem nenhuma permissão financeira/administrativa, ex.: Garçom. Administrador e
    Caixa continuam com o painel completo — nada muda para eles. */
 const FIN_PERMS=['gerirMesas','descontos','pagar','estornar','clientes','editarProdutos','estoque','faturamento','relatorios','caixa','config'];
-const staffSimple=()=>{const u=me();return !!(u&&u.role!=='admin'&&can('lancarPedidos')&&!FIN_PERMS.some(p=>can(p)))};
+const staffSimple=()=>{const u=me();return !!(u&&u.role!=='admin')};
 const cfg=()=>Repo.settings();
 const curCash=()=>Repo.list('cash').find(c=>!c.closedAt)||null;
 const cols=()=>cfg().paper==='58'?32:48;
@@ -1079,7 +1079,7 @@ const vhead=(icon,title,sub,right='')=>`<div class="vhead"><div class="ico">${ic
 
 /* ---------- interface simplificada do funcionário (sem valores financeiros) ---------- */
 function viewStaffApp(){
-  const body=ui.view==='staffMesas'?staffMesasView():ui.view==='staffTable'?staffTableView():staffHomeView();
+  const body=ui.view==='staffTable'?staffTableView():staffMesasView();
   return `<div class="staffui">${body}</div>${modalHtml()}`;
 }
 function staffFindTable(){
@@ -1119,16 +1119,18 @@ function staffHomeView(){
    <div class="sf-foot"><span>${esc(me().nome)} · ${esc(me().cargo)}</span><button class="link" data-act="logout">${ic('logout',15)} Sair</button></div>`;
 }
 function staffMesasView(){
-  const ts=tablesSorted();
-  return `<div class="sf-top2"><button class="sf-back" data-act="staffBack">${ic('back',18)} Voltar</button><h2>Mesas</h2></div>
+  const ts=tablesSorted(),manage=can('gerirMesas');
+  return `<div class="sf-top2"><h2>Mesas</h2>${manage?`<button class="sf-back" data-act="addTable">${ic('plus',18)} Adicionar</button>`:''}</div>
    <div class="sf-grid">${ts.map(t=>`<button class="sf-tcard ${t.openedAt?'occ':'free'}" data-act="staffSelTable" data-id="${t.id}">${ic('table',34)}<b>Mesa ${PAD(t.num)}</b><span class="pill ${t.openedAt?'red':'green'}">${t.openedAt?'Ocupada':'Livre'}</span></button>`).join('')}</div>`;
 }
 function staffTableView(){
   const t=Repo.get('tables',ui.sel);
-  if(!t)return staffHomeView();
-  return `<div class="sf-top2"><button class="sf-back" data-act="staffBack">${ic('back',18)} Voltar</button><h2>Mesa ${PAD(t.num)}</h2></div>
-   <div class="sf-tablebox">${ic('table',88)}<h1>Mesa ${PAD(t.num)}</h1>
-    <button class="sf-btn gold" style="max-width:360px" data-act="openComposer"><span class="t">${ic('plus',22)} Adicionar Pedido</span></button></div>`;
+  if(!t)return staffMesasView();
+  const items=acct(t).items;
+  return `<div class="sf-top2"><button class="sf-back" data-act="staffBack">${ic('back',18)} Mesas</button><h2>Mesa ${PAD(t.num)}</h2></div>
+   <div class="sf-tablebox">${ic('table',72)}<h1>Mesa ${PAD(t.num)}</h1>
+    <div class="sf-items"><h3>Produtos da mesa</h3>${items.length?items.map(i=>`<div class="sf-item"><b>${esc(i.nome||i.name||'Produto')}</b><span>Quantidade: ${Number(i.qtd)||0}</span></div>`).join(''):'<p>Nenhum produto lançado nesta mesa.</p>'}</div>
+    ${can('lancarPedidos')?`<button class="sf-btn gold" style="max-width:360px" data-act="openComposer"><span class="t">${ic('plus',22)} Adicionar produtos</span></button>`:''}</div>`;
 }
 
 /* ---------- mesas ---------- */
