@@ -519,9 +519,10 @@ const Repo={
 };
 async function loadOperationalData(){
   if(!supabaseClient)throw new Error('Supabase indisponível.');
-  const readPerms={tables:'verMesas',orders:'verPedidos',products:'verProdutos',categories:'verProdutos',stock:'estoque',stockMoves:'estoque',customers:'clientes',sales:'faturamento',payments:'pagar',cash:'caixa',printJobs:'imprimir',activity:'relatorios'};
+  const readPerms={tables:'verMesas',orders:['verPedidos','lancarPedidos'],products:'verProdutos',categories:'verProdutos',stock:'estoque',stockMoves:'estoque',customers:'clientes',sales:['faturamento','caixa'],payments:['pagar','caixa'],cash:'caixa',printJobs:'imprimir',activity:'relatorios'};
   for(const [collection,table] of Object.entries(DATA_TABLES)){
-    if(readPerms[collection]&&!can(readPerms[collection])){S.cols[collection]=[];continue}
+    const needed=readPerms[collection],allowed=Array.isArray(needed)?needed.some(can):(!needed||can(needed));
+    if(!allowed){S.cols[collection]=[];continue}
     const {data,error}=await supabaseClient.from(table).select('id,data');
     if(error)throw error;
     S.cols[collection]=(data||[]).map(row=>row.data).filter(Boolean);
@@ -1806,7 +1807,7 @@ async function handleForm(form){
     if(!me()||me().role!=='admin')return fail('Somente o administrador pode gerenciar funcionários.');
     const v=snapUser(fd,m),senha=String(fd.get('senha')||''),login=v.login.trim(),nome=v.nome.trim();
     if(nome.length<2)return fail('Informe o nome completo.',v);
-    if(!/^[\\p{L}\\p{N}._ -]{3,40}$/u.test(login))return fail('Usuário: use de 3 a 40 letras, números, espaços, ponto, hífen ou sublinhado.',v);
+    if(!/^[\p{L}\p{N}._ -]{3,40}$/u.test(login))return fail('Usuário: use de 3 a 40 letras, números, espaços, ponto, hífen ou sublinhado.',v);
     if(!m.id&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
     if(senha&&senha.length<8)return fail('A senha precisa ter ao menos 8 caracteres.',v);
     if(!Object.prototype.hasOwnProperty.call(CARGOS,v.cargo)||v.cargo==='Administrador')return fail('Cargo inválido.',v);
