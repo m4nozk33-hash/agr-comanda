@@ -566,8 +566,11 @@ async function seedDemo(){
   });
   /* mesas abertas (como na referência visual) */
   const open=(num,min,uId,lines,pay)=>{
-    const t=Repo.get('tables','t'+num),at=now-min*60000;Object.assign(t,{openedAt:at,userId:uId});
-    Repo.list('orders').push({id:uid(),batchId:uid(),tableId:t.id,tableNum:num,userId:uId,userName:Repo.get('users',uId).nome,at:at+60000,
+    const t=Repo.get('tables','t'+num),user=Repo.get('users',uId),at=now-min*60000;
+    // Os usuários fictícios foram removidos; não criar mesas abertas de demonstração sem usuário.
+    if(!t||!user)return;
+    Object.assign(t,{openedAt:at,userId:uId});
+    Repo.list('orders').push({id:uid(),batchId:uid(),tableId:t.id,tableNum:num,userId:uId,userName:user.nome,at:at+60000,
       items:lines.map(([pid,q,o])=>{const p=Repo.get('products','p-'+pid);return{id:uid(),productId:p.id,nome:p.nome,preco:p.preco,qtd:q,obs:o||''}}),printJobId:null,saleId:null,demo:true});
     if(pay)Repo.list('payments').push({id:uid(),tableId:t.id,tableNum:num,saleId:null,method:pay[0],amount:pay[1],received:pay[1],troco:0,at:now-5*60000,userId:'u-joao',sessionId:cxId,demo:true});
   };
