@@ -281,7 +281,7 @@ label.f{display:grid;gap:6px;font-weight:600;font-size:13px;color:var(--muted);m
 /* interface simplificada do funcionário — preto e dourado, sem valores financeiros */
 body:has(.staffui){overflow-y:auto;background:#000}
 .staffui{--sgold:#E7A530;--sgold2:#FFD873;min-height:100%;background:#000;display:flex;flex-direction:column;max-width:460px;margin:0 auto;padding:max(22px,env(safe-area-inset-top,0px)) 4px 28px;gap:14px}
-.sf-logo{display:grid;justify-items:center;gap:8px;margin:14px 0 2px;color:var(--sgold)}
+.sf-hero{background:radial-gradient(ellipse at top,rgba(231,165,48,.18),transparent 68%);border:1px solid rgba(231,165,48,.22);border-radius:24px;padding:22px 18px 18px;text-align:center}.sf-hero .sf-logo{margin:0}.sf-hero .sf-logo b{font-size:34px}.sf-hero .sf-sub{margin:14px 0 8px}.sf-hero p{color:#c9c2b5;font-size:13px;line-height:1.5;margin:0}.sf-action-card{background:linear-gradient(160deg,#171717,#0d0d0d);border:1px solid #393027;border-radius:22px;padding:18px;box-shadow:0 14px 35px rgba(0,0,0,.25)}.sf-action-card .sf-field{margin:0 0 14px}.sf-action-card .sf-btn{min-height:72px}.sf-hint{color:#aaa;font-size:13px;margin:0 0 8px}.sf-tcard{min-height:142px;box-shadow:0 8px 20px rgba(0,0,0,.2)}.sf-tcard small{color:#aaa;font-size:11px;font-weight:600}.sf-top2{justify-content:space-between}.sf-items{width:100%;max-width:420px;background:#141414;border:1px solid #38302a;border-radius:18px;padding:16px;color:#fff}.sf-items h3{color:var(--sgold);margin:0 0 12px}.sf-item{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-top:1px solid #333;font-size:14px}.sf-item span{color:#bbb;white-space:nowrap}.sf-logo{display:grid;justify-items:center;gap:8px;margin:14px 0 2px;color:var(--sgold)}
 .sf-logo b{font-size:40px;font-weight:900;letter-spacing:-.02em;color:#fff}
 .sf-logo b i{font-style:normal;color:var(--sgold)}
 .sf-sub{display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:8px}
@@ -1108,20 +1108,19 @@ async function staffOpenEnteredTable(){
   }finally{ui.staffCreating=false;render()}
 }
 function staffHomeView(){
-  const manage=can('gerirMesas');
-  return `<div class="sf-logo">${ic('table',72)}<b>AGR<i>Comanda</i></b></div>
-   <div class="sf-sub">Painel do Funcionário</div>
-   <div class="sf-field"><label>${ic('table',18)} Número da Mesa</label><input class="in" id="sfnum" inputmode="numeric" placeholder="Ex.: 05" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa"></div>
+  return `<div class="sf-hero"><div class="sf-logo">${ic('table',54)}<b>AGR<i>Comanda</i></b></div>
+   <div class="sf-sub">Área do Funcionário</div><p>Digite o número da mesa para abrir uma conta ou continuar um atendimento.</p></div>
+   <div class="sf-action-card"><div class="sf-field"><label>${ic('table',18)} Número da Mesa</label><input class="in" id="sfnum" inputmode="numeric" placeholder="Ex.: 01" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa"></div>
    ${ui.staffErr?`<div class="err" role="alert" style="text-align:center">${esc(ui.staffErr)}</div>`:''}
-   <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('play',22)} LANÇAR MESA</span><small>Entrar ou criar a mesa informada</small></button>
-   ${manage?`<button class="sf-btn outline" data-act="addTable"><span class="t">${ic('plus',20)} ADICIONAR MESA</span><small>Cadastrar uma nova mesa</small></button>`:''}
-   <button class="sf-btn outline" data-act="staffVerMesas"><span class="t">${ic('table',20)} VER MESAS ABERTAS</span><small>Consultar mesas ocupadas e livres</small></button>
+   <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('arrow-right-circle',22)} ABRIR MESA</span><small>Se já existir, abre a conta atual. Se não, cria uma nova</small></button></div>
+   <button class="sf-btn outline" data-act="staffVerMesas"><span class="t">${ic('layout-grid',20)} CONSULTAR MESAS</span><small>Ver todas as mesas e suas contas</small></button>
    <div class="sf-foot"><span>${esc(me().nome)} · ${esc(me().cargo)}</span><button class="link" data-act="logout">${ic('logout',15)} Sair</button></div>`;
 }
 function staffMesasView(){
-  const ts=tablesSorted(),manage=can('gerirMesas');
-  return `<div class="sf-top2"><h2>Mesas</h2>${manage?`<button class="sf-back" data-act="addTable">${ic('plus',18)} Adicionar</button>`:''}</div>
-   <div class="sf-grid">${ts.map(t=>`<button class="sf-tcard ${t.openedAt?'occ':'free'}" data-act="staffSelTable" data-id="${t.id}">${ic('table',34)}<b>Mesa ${PAD(t.num)}</b><span class="pill ${t.openedAt?'red':'green'}">${t.openedAt?'Ocupada':'Livre'}</span></button>`).join('')}</div>`;
+  const ts=tablesSorted();
+  return `<div class="sf-top2"><button class="sf-back" data-act="staffBack">${ic('back',18)} Início</button><h2>Consultar mesas</h2></div>
+   <p class="sf-hint">Toque em uma mesa para consultar os produtos da conta.</p>
+   <div class="sf-grid">${ts.map(t=>{const count=acct(t).items.reduce((n,i)=>n+(Number(i.qtd)||0),0);return `<button class="sf-tcard ${t.openedAt?'occ':'free'}" data-act="staffSelTable" data-id="${t.id}">${ic('table',30)}<b>Mesa ${PAD(t.num)}</b><span class="pill ${t.openedAt?'red':'green'}">${t.openedAt?'Aberta':'Livre'}</span><small>${count} ${count===1?'item':'itens'} na conta</small></button>`}).join('')}</div>`;
 }
 function staffTableView(){
   const t=Repo.get('tables',ui.sel);
@@ -1686,7 +1685,7 @@ function handleAct(act,el){
   case 'staffConsulta':return staffOpenEnteredTable()
   case 'staffVerMesas':ui.staffErr='';ui.view='staffMesas';return render();
   case 'staffSelTable':ui.sel=d.id;ui.staffFrom='mesas';ui.view='staffTable';return render();
-  case 'staffBack':ui.view=(ui.view==='staffTable'&&ui.staffFrom==='mesas')?'staffMesas':'staffHome';return render();
+  case 'staffBack':ui.view=ui.view==='staffTable'?'staffMesas':'staffHome';return render();
   case 'reprint':{const o=Repo.get('orders',d.o);if(!o)return;const doc=tkPedido(o);doc.key+=':2via:'+Date.now();doc.title+=' (2ª via)';doc.lines.unshift(_ctr('*** 2a VIA ***'));enqueuePrint(doc);logAct('Reimpressão','Mesa '+PAD(o.tableNum));return toast('Segunda via enviada para a fila de impressão.','ok')}
   /* janela genérica */
   case 'mbg':if(m&&m.type==='composer'&&ui.draft&&ui.draft.items.length)return;return closeModal();
