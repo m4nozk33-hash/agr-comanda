@@ -281,6 +281,23 @@ label.f{display:grid;gap:6px;font-weight:600;font-size:13px;color:var(--muted);m
 /* interface simplificada do funcionário — preto e dourado, sem valores financeiros */
 body:has(.staffui){overflow-y:auto;background:#000}
 .staffui{--sgold:#E7A530;--sgold2:#FFD873;min-height:100%;background:#000;display:flex;flex-direction:column;max-width:460px;margin:0 auto;padding:max(22px,env(safe-area-inset-top,0px)) 4px 28px;gap:14px}
+.sf-home{width:100%;display:flex;flex-direction:column;gap:18px;padding:12px 10px 22px}
+.sf-brand{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0 20px;border-bottom:1px solid rgba(231,165,48,.2)}
+.sf-mark{width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:linear-gradient(145deg,#f2bd53,#9a6418);color:#17110a;box-shadow:0 8px 22px rgba(231,165,48,.18)}
+.sf-brand>div:last-child{display:grid;gap:3px}
+.sf-brand b{font-size:27px;line-height:1;font-weight:900;letter-spacing:-1px}
+.sf-brand b span{color:var(--sgold)}
+.sf-brand small{font-size:9px;letter-spacing:2px;color:#aaa}
+.sf-welcome{padding:12px 4px 0;text-align:center}
+.sf-welcome h1{font-size:25px;font-weight:800;color:#fff}
+.sf-welcome p{font-size:13px;color:#aaa;margin:7px 0 0}
+.sf-entry{display:grid;gap:12px;padding:20px;background:linear-gradient(155deg,#1b1b1b,#101010);border:1px solid rgba(231,165,48,.28);border-radius:20px;box-shadow:0 12px 30px rgba(0,0,0,.24)}
+.sf-entry label{font-size:11px;letter-spacing:1.5px;font-weight:800;color:var(--sgold)}
+.sf-number{text-align:center!important;font-size:26px!important;font-weight:800!important;min-height:62px!important;border-radius:14px!important;border-color:#51412a!important;background:#090909!important}
+.sf-entry .sf-btn{min-height:72px}
+.sf-consult{min-height:70px!important}
+.sf-home .sf-foot{margin-top:8px}
+
 .sf-hero{background:radial-gradient(ellipse at top,rgba(231,165,48,.18),transparent 68%);border:1px solid rgba(231,165,48,.22);border-radius:24px;padding:22px 18px 18px;text-align:center}.sf-hero .sf-logo{margin:0}.sf-hero .sf-logo b{font-size:34px}.sf-hero .sf-sub{margin:14px 0 8px}.sf-hero p{color:#c9c2b5;font-size:13px;line-height:1.5;margin:0}.sf-action-card{background:linear-gradient(160deg,#171717,#0d0d0d);border:1px solid #393027;border-radius:22px;padding:18px;box-shadow:0 14px 35px rgba(0,0,0,.25)}.sf-action-card .sf-field{margin:0 0 14px}.sf-action-card .sf-btn{min-height:72px}.sf-hint{color:#aaa;font-size:13px;margin:0 0 8px}.sf-tcard{min-height:142px;box-shadow:0 8px 20px rgba(0,0,0,.2)}.sf-tcard small{color:#aaa;font-size:11px;font-weight:600}.sf-top2{justify-content:space-between}.sf-items{width:100%;max-width:420px;background:#141414;border:1px solid #38302a;border-radius:18px;padding:16px;color:#fff}.sf-items h3{color:var(--sgold);margin:0 0 12px}.sf-item{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-top:1px solid #333;font-size:14px}.sf-item span{color:#bbb;white-space:nowrap}.sf-logo{display:grid;justify-items:center;gap:8px;margin:14px 0 2px;color:var(--sgold)}
 .sf-logo b{font-size:40px;font-weight:900;letter-spacing:-.02em;color:#fff}
 .sf-logo b i{font-style:normal;color:var(--sgold)}
@@ -1079,7 +1096,7 @@ const vhead=(icon,title,sub,right='')=>`<div class="vhead"><div class="ico">${ic
 
 /* ---------- interface simplificada do funcionário (sem valores financeiros) ---------- */
 function viewStaffApp(){
-  const body=ui.view==='staffTable'?staffTableView():staffMesasView();
+  const body=ui.view==='staffTable'?staffTableView():ui.view==='staffMesas'?staffMesasView():staffHomeView();
   return `<div class="staffui">${body}</div>${modalHtml()}`;
 }
 function staffFindTable(){
@@ -1108,13 +1125,18 @@ async function staffOpenEnteredTable(){
   }finally{ui.staffCreating=false;render()}
 }
 function staffHomeView(){
-  return `<div class="sf-hero"><div class="sf-logo">${ic('table',54)}<b>AGR<i>Comanda</i></b></div>
-   <div class="sf-sub">Área do Funcionário</div><p>Digite o número da mesa para abrir uma conta ou continuar um atendimento.</p></div>
-   <div class="sf-action-card"><div class="sf-field"><label>${ic('table',18)} Número da Mesa</label><input class="in" id="sfnum" inputmode="numeric" placeholder="Ex.: 01" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa"></div>
-   ${ui.staffErr?`<div class="err" role="alert" style="text-align:center">${esc(ui.staffErr)}</div>`:''}
-   <button class="sf-btn green" data-act="staffLancar"><span class="t">${ic('arrow-right-circle',22)} ABRIR MESA</span><small>Se já existir, abre a conta atual. Se não, cria uma nova</small></button></div>
-   <button class="sf-btn outline" data-act="staffVerMesas"><span class="t">${ic('layout-grid',20)} CONSULTAR MESAS</span><small>Ver todas as mesas e suas contas</small></button>
-   <div class="sf-foot"><span>${esc(me().nome)} · ${esc(me().cargo)}</span><button class="link" data-act="logout">${ic('logout',15)} Sair</button></div>`;
+  return `<div class="sf-home">
+   <div class="sf-brand"><div class="sf-mark">${ic('table',34)}</div><div><b>AGR<span>Comanda</span></b><small>PAINEL DO FUNCIONÁRIO</small></div></div>
+   <div class="sf-welcome"><h1>Vamos atender?</h1><p>Digite o número da mesa para entrar ou criar uma mesa.</p></div>
+   <div class="sf-entry">
+    <label for="sfnum">NÚMERO DA MESA</label>
+    <input class="in sf-number" id="sfnum" inputmode="numeric" pattern="[0-9]*" placeholder="Ex.: 01" value="${esc(ui.staffNum)}" data-in="staffNum" aria-label="Número da mesa">
+    ${ui.staffErr?`<div class="err" role="alert">${esc(ui.staffErr)}</div>`:''}
+    <button class="sf-btn green" data-act="staffLancar" ${ui.staffCreating?'disabled':''}><span class="t">${ic('arrow-right-circle',22)} ${ui.staffCreating?'AGUARDE...':'ENTRAR / ADICIONAR MESA'}</span><small>Abre a mesa existente ou cria se ainda não existir</small></button>
+   </div>
+   <button class="sf-btn outline sf-consult" data-act="staffVerMesas"><span class="t">${ic('layout-grid',21)} CONSULTAR MESAS</span><small>Ver todas as mesas e quais estão ocupadas</small></button>
+   <div class="sf-foot"><span>${esc(me().nome)} · ${esc(me().cargo)}</span><button class="link" data-act="logout">${ic('logout',15)} Sair</button></div>
+  </div>`;
 }
 function staffMesasView(){
   const ts=tablesSorted();
