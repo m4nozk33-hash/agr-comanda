@@ -1375,7 +1375,7 @@ function cfgAddons(){
 }
 function mItemOptions(m){
  const p=Repo.get('products',m.pid),catalog=(cfg().addons||[]).filter(a=>a.ativo!==false&&(p.addonIds||[]).includes(a.id)),choices=p.choiceOptions||[];
- return modalShell('Personalizar '+esc(p.nome),`<form class="form" data-form="itemOptions"><input type="hidden" name="pid" value="${p.id}">${choices.length?`<b>Escolha uma opção</b>${choices.map((x,i)=>`<label class="switch"><input type="radio" name="choice" value="${esc(x)}" ${i===0?'checked':''}> ${esc(x)}</label>`).join('')}`:''}${catalog.length?`<div style="margin-top:12px"><b>Adicionais</b>${catalog.map(a=>`<label class="switch"><input type="checkbox" name="addonIds" value="${a.id}"> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join('')}</div>`:''}${m.err?`<div class="err">${esc(m.err)}</div>`:''}<div class="mf"><button type="button" class="btn" data-act="closeModal">Cancelar</button><button class="btn primary" type="submit">Adicionar ao pedido</button></div></form>`);
+ return modalShell('Personalizar '+esc(p.nome),`<form class="form" data-form="itemOptions"><input type="hidden" name="pid" value="${p.id}">${choices.length?`<b>Escolha uma opção</b>${choices.map((x,i)=>`<label class="switch"><input type="radio" name="choice" value="${esc(x)}" ${i===0?'checked':''}> ${esc(x)}</label>`).join('')}`:''}${catalog.length?`<div style="margin-top:12px"><b>Adicionais</b>${catalog.map(a=>`<label class="switch"><input type="checkbox" name="addonIds" value="${a.id}"> ${esc(a.nome)} · ${brl(a.preco)}</label>`).join('')}</div>`:''}${m.err?`<div class="err">${esc(m.err)}</div>`:''}<div class="mf"><button type="button" class="btn" data-act="cancelItemOptions">Cancelar</button><button class="btn primary" type="submit">Adicionar ao pedido</button></div></form>`);
 }
 function mAddon(m){
  const v=m.vals||{};
@@ -1483,8 +1483,8 @@ function mComposer(){
       ${q?`<div class="step"><button data-act="dDec" data-p="${p.id}" aria-label="Diminuir">−</button><span class="num">${q}</span><button class="pl" data-act="dInc" data-p="${p.id}" aria-label="Aumentar">+</button></div>`:`<button class="step-add btn primary sm" style="min-width:44px;min-height:44px" ${out?'disabled':''} data-act="dInc" data-p="${p.id}" aria-label="Adicionar ${esc(p.nome)}">${ic('plus',18)}</button>`}</div>`}).join('')||'<div class="empty">Nenhum produto.</div>'}</div></div>
     <div class="comp-r"><h4 style="font-size:16px">Novo pedido</h4>
      <div class="cart" data-scroll="cart">${d.items.length?d.items.map(l=>{const p=Repo.get('products',l.productId);
-       return `<div class="cl"><div class="t"><span>${l.qtd}x ${esc(p.nome)}</span>${hide?'':`<span class="money">${brl(p.preco*l.qtd)}</span>`}</div>
-        <input class="in" style="min-height:38px" id="obs-${p.id}" placeholder="Observação (ex.: ao ponto)" value="${esc(l.obs)}" maxlength="80" data-in="dobs" data-p="${p.id}" aria-label="Observação de ${esc(p.nome)}">
+       return `<div class="cl"><div class="t"><span>${l.qtd}x ${esc(p.nome)}${l.choice?` · ${esc(l.choice)}`:''}</span>${hide?'':`<span class="money">${brl(p.preco*l.qtd)}</span>`}</div>
+        ${(l.addons||[]).length?`<small class="muted">Adicionais: ${(l.addons||[]).map(id=>{const a=(cfg().addons||[]).find(x=>x.id===id);return a?esc(a.nome):""}).filter(Boolean).join(", ")}</small>`:""}<input class="in" style="min-height:38px" id="obs-${p.id}" placeholder="Observação (ex.: ao ponto)" value="${esc(l.obs)}" maxlength="80" data-in="dobs" data-p="${p.id}" aria-label="Observação de ${esc(p.nome)}">
         <div class="acts" style="justify-content:flex-start"><button class="btn sm danger" data-act="dDel" data-p="${p.id}">${ic('trash',14)} Remover</button></div></div>`}).join(''):'<div class="empty">Toque em + para adicionar produtos.</div>'}</div>
      <div class="ctot"><span>Total (${n} ${n===1?'item':'itens'})</span>${hide?'':`<b class="money">${brl(total)}</b>`}</div>
      <button class="btn primary big w" data-act="sendOrder" ${n&&!ui.busy?'':'disabled'}>${ic('check')} Enviar pedido</button></div></div>`,'wide');
@@ -1730,6 +1730,7 @@ function handleAct(act,el){
   case 'confirmOk':{ui.modal=m.prev||null;m.fn();return render()}
   /* composer */
   case 'dcat':ui.draft.cat=d.v;return render();
+  case 'cancelItemOptions':ui.modal=null;return render();
   case 'dInc':return dChange(d.p,1);
   case 'dDec':return dChange(d.p,-1);
   case 'dDel':ui.draft.items=ui.draft.items.filter(i=>i.productId!==d.p);return render();
@@ -1825,7 +1826,7 @@ async function handleForm(form){
     const row={nome,catId:v.catId,preco:v.preco,desc:v.desc.trim(),img:m.img||'',ativo:v.ativo,stockItemId:v.stockItemId,baixa:v.stockItemId?Math.max(0,Math.min(999,Math.round(v.baixa))):0,addonIds:fd.getAll('addonIds'),choiceOptions:String(fd.get('choiceOptions')||'').split(',').map(x=>x.trim()).filter(Boolean)};
     if(m.id){Repo.update('products',m.id,row);logAct('Produto editado',nome)}else{Repo.insert('products',row);logAct('Produto criado',nome)}
     toast('Produto salvo.','ok');return closeModal()}
-  case 'itemOptions':{const pid=fd.get('pid'),p=Repo.get('products',pid);if(!p)return closeModal();const allowed=new Set((p.addonIds||[])),ids=fd.getAll('addonIds').filter(id=>allowed.has(id)&&(cfg().addons||[]).some(a=>a.id===id&&a.ativo!==false)),choice=String(fd.get('choice')||'');if((p.choiceOptions||[]).length&&!choice)return fail('Escolha uma opção.');ui.draft.items.push({productId:pid,qtd:1,obs:'',addons:ids,choice});return closeModal()}\n  case 'addon':{\n    const nome=(fd.get('nome')||'').trim(),preco=Number(String(fd.get('preco')||'').replace(',','.')),ativo=fd.get('ativo')==='on';
+  case 'itemOptions':{const pid=fd.get('pid'),p=Repo.get('products',pid);if(!p)return closeModal();const allowed=new Set((p.addonIds||[])),ids=fd.getAll('addonIds').filter(id=>allowed.has(id)&&(cfg().addons||[]).some(a=>a.id===id&&a.ativo!==false)),choice=String(fd.get('choice')||'');if((p.choiceOptions||[]).length&&!choice)return fail('Escolha uma opção.');ui.draft.items.push({productId:pid,qtd:1,obs:'',addons:ids,choice});ui.modal=null;return render()}\n  case 'addon':{\n    const nome=(fd.get('nome')||'').trim(),preco=Number(String(fd.get('preco')||'').replace(',','.')),ativo=fd.get('ativo')==='on';
     if(nome.length<2)return fail('Informe o nome do adicional.');if(!Number.isFinite(preco)||preco<0)return fail('Informe um preço válido.');
     const list=[...(cfg().addons||[])];if(list.some(a=>a.id!==m.id&&norm(a.nome)===norm(nome)))return fail('Já existe um adicional com esse nome.');
     if(m.id){const i=list.findIndex(a=>a.id===m.id);if(i>=0)list[i]={...list[i],nome,preco,ativo};}else list.push({id:uid(),nome,preco,ativo});
